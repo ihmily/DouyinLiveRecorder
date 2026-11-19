@@ -6354,3 +6354,10 @@ black 全仓 134 文件全绿、isort 全绿、`check_annotations` 全通过、`
 - **生成物**：`sync_metadata.py` 重生 egg-info——PKG-INFO Summary 随 description 改 51；内嵌 README 正文整体重同步（原停留 v4.6.0 era：「对外标称 60+」、旧 Node/Python 表述、v4.6.0 更新日志），SOURCES.txt 补 HEAD 新增 `tests/test_no_proxy_env_guard.py`；PKG-INFO 由 setuptools 的 Windows CRLF 归一回 LF（.gitattributes eol=lf）；uv.lock 零变化（description 不入锁）。
 - **刻意不动（D 范围外）**：源码注释「60+」（src/spider.py、src/stream_select.py、main.py、tests/test_spider_platform.py）、历史归档（docs/changelog、docs/worklog 审查报告，逐字记录）、设计稿 docs/gui-redesign；「50+」表述对 51 仍成立未改。
 - **DoD 豁免**：纯描述/文档/生成物改动，执行 1+4+6；终态门禁读数见当日工作日志。
+
+## 2026-11-16 — Skill description 超限修复：comment-refactor-at-scale 压缩至 1024 字符限额内（v4.8.0 周期内，纯文档改动）
+
+- **触发**：Skill 加载侧 harness 报 `Skill description is too long (>1024)`，该 Skill 因此未进入可用清单（frontmatter description 有 1024 字符上限；实测其余 6 个项目级 Skill 均在限内，comment-refactor-at-scale 1314 字符唯一超限）。
+- **改动面**：仅 `.agents/skills/comment-refactor-at-scale/SKILL.md` frontmatter description 压缩，1314 → 1000 字符（YAML `>-` 折叠后按字符数计，余量 24）：流水线枚举压缩为箭头摘要（六维等价证明维度、审计、波次恢复等细节正文 Overview 与 references/ 未动）；「Use when」触发句与触发词清单逐字保留，并补齐 AGENTS.md 表格登记的「纯注释重构、批量文本改写」两触发词；「Not for」句移除 `superpowers:dispatching-parallel-agents` 括号引用（正文 When To Use 段未动）。
+- **不变量**：frontmatter `name` 与目录名一致、AGENTS.md 引用与「事实源」声明未动；`check_skill_agents_consistency.py` 7 条目一致；正文（合并说明 / Overview / When To Use / pipeline）零改动。
+- **DoD 豁免**：纯文档改动执行 1+4+6；终态门禁读数见当日工作日志。

@@ -1,21 +1,19 @@
 ---
 name: comment-refactor-at-scale
 description: >-
-  End-to-end pipeline for a repo-wide comment/docstring-only refactor done by parallel write agents
-  under a capped quota: pre-flight text locks and line-anchor whitelists → baseline snapshot (including
-  files the snapshot tool skips) → shared rules file and append-as-you-go JSONL ledger → quota-aware
-  wave sizing with exclusive file domains → edit hard constraints → six-dimensional equivalence proof
-  (Python ast.dump / comment-stripped code lines / BOM-aware encoding-EOL / measured-reading survival
-  / per-file density / formatter+aggregated gates) → four audits → wave-death recovery from artifacts
-  → closing gates and structured report.
+  Pipeline for repo-wide comment/docstring-only refactors run by parallel write agents under a
+  quota: pre-flight locks → baseline snapshot → rules + JSONL ledger → quota-aware wave dispatch →
+  six-dimensional equivalence proof (AST / comment-stripped code / encoding-EOL / readings /
+  density / formatter+gates) → audits → wave-death recovery → closing gates.
   Use when the user asks to 精简/优化/重写/统一 comments or docstrings without changing behavior, asks
   to prove 逻辑未改动/行为不变, runs a repo-wide comment or i18n-copy cleanup, dispatches file-writing
-  subagents in waves on a rate-limited or interruptible account, or a wave died mid-run and the completed
-  scope must be reconstructed from artifacts; also on triggers comment-only refactor、零行为变化、注释精简、
-  注释重构、等价性校验、AST 等价、baseline snapshot、CRLF 被改、注释里的锚点失效、密度删穿、实测读数被概括、
-  配额、daily usage limit、Queuing failed、write agents、wave、台账覆盖缺口.
-  Not for behavior-changing refactors, code deletion, feature work, read-only research fan-out
-  (use superpowers:dispatching-parallel-agents), or a single small edit.
+  subagents in waves on a rate-limited or interruptible account, or a wave died mid-run and the
+  completed scope must be reconstructed from artifacts; also on triggers 纯注释重构、批量文本改写、
+  comment-only refactor、零行为变化、注释精简、注释重构、等价性校验、AST 等价、baseline snapshot、
+  CRLF 被改、注释里的锚点失效、密度删穿、实测读数被概括、配额、daily usage limit、Queuing failed、
+  write agents、wave、台账覆盖缺口.
+  Not for behavior-changing refactors, code deletion, feature work, read-only research fan-out,
+  or a single small edit.
 agent_created: true
 ---
 
