@@ -21,3 +21,5 @@ pyo3 = { version = "0.30", features = ["abi3-py314"] }
 # regex crate:contains_url / clean_name 的正则移植载体。字符类语义与 Python re 的差异面
 # 由差分测试锁(规格 §4.2),不在本层做语义防御。
 regex = "1"
+# NFKC 归一:对齐 urllib.parse._checknetloc 的非 ASCII netloc 注入防线
+unicode-normalization = "0.1"
