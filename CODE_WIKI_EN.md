@@ -219,6 +219,7 @@ DouyinLiveRecorder/
 │   └── javascript/                      # crypto-js.min.js · x-bogus.js · haixiu.js · liveme.js · migu.js
 ├── web/                                 # index.html · app.js · motion.js · style.css
 ├── i18n/                                # zh_CN/LC_MESSAGES/{po,mo} · en_US.json · en_GB.json · zh_TW.yaml
+├── rust/                                # PyO3 extension crate (Rust source of src._dlr_core, built by maturin; toolchain pinned in rust-toolchain.toml)
 ├── scripts/                             # run_gates · check_* · compile_po · sync_metadata · smoke_test · sync_version
 ├── tests/                               # conftest.py · test_*.py · frontend/*.mjs
 ├── docs/                                # agent-reference/ · changelog/ · worklog/
@@ -1508,6 +1509,8 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 > **Section index**: the verbatim bodies below were moved to the [archive volume](docs/changelog/code-wiki-history-en.md) ("Imported: current release window") on 2026-10-31; this section keeps only the heading index. Search the archive by the original heading text.
 >
 > **v4.7.0 summary (2026-11-01)**: (1) release-path dynamic pinning - the node slot takes the GPG-verified official SHASUMS as its criterion (`--pin-source adopt`), the three ffmpeg slots take the build-day official manifest values (advisory explicitly acknowledged via `ADVISORY_ADOPT_ACK`, linux resolving the direct link alongside the newest month-end tag), and the static tables are demoted to the fallback baseline, so upstream promotions no longer break releases; (2) runtime pins re-pinned to node v26.13.0 (Node 26's LTS promotion moved the first-lts pointer); (3) release-build fixes - the Linux GUI smoke gains the Qt runtime libs (mirroring ci.yml's 16 packages plus the libxcb-xkb1/util1 superset), the release credential check narrows to "same key position" eradicating the SEV-2213 false positive, and the POSIX graceful-stop flag is added; (4) security floors raised - setuptools build floor 84.1.0 (GHSA-xmj3-9gf7-h52w), brotli 1.2.1 (PYSEC-2026-4322); (5) three CI Linux platform-sensitive tests made platform-agnostic.
+
+### v4.8.0 (2026-11-29) - PyO3 hotspot migration Phase 1: Rust extension src._dlr_core (abi3-py314) + maturin build backend; six functions sunk (URL matching/normalization), differential 1006 cases lock semantics, mutation x2 verification; CI rust-ext job, Docker Rust build stage, PyInstaller collects the extension; baseline fully non-regressing (up to 8.52x)
 
 ### v4.8.0 (2026-11-16) - Skill description over-limit fix: comment-refactor-at-scale description compressed to within the 1024-character cap (1314 -> 1000), skill restored to the available list
 

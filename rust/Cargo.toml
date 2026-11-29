@@ -1,0 +1,25 @@
+[package]
+# PyO3 扩展 crate:宿主 Python 侧模块名为 src._dlr_core(pyproject [tool.maturin] module-name 对应)。
+# publish = false:本 crate 只随本仓构建,不进 crates.io。
+name = "douyin-live-recorder-core"
+# 跟随主仓 pyproject version;check_version.py 不读本文件,发版时随版本提升清单手工同步。
+version = "4.8.0"
+edition = "2024"
+publish = false
+
+[lib]
+# lib name 与包名解耦:cargo 包名用连字符惯例,crate 名用下划线;扩展模块的对外名由
+# #[pymodule] 的 #[pyo3(name = "_dlr_core")] 决定,与本名无关。
+name = "douyin_live_recorder_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+# abi3-py314:编译产物 cp314-abi3,一个 wheel 前向兼容 3.14/3.15(规格 §3.1)。
+# extension-module 特性不在 default 里:它会把链接目标改成不依赖 libpython,
+# cargo test 在 Linux 上会因此链接失败;故由 pyproject [tool.maturin] features 按构建形态注入。
+pyo3 = { version = "0.30", features = ["abi3-py314"] }
+# regex crate:contains_url / clean_name 的正则移植载体。字符类语义与 Python re 的差异面
+# 由差分测试锁(规格 §4.2),不在本层做语义防御。
+regex = "1"
+# NFKC 归一:对齐 urllib.parse._checknetloc 的非 ASCII netloc 注入防线
+unicode-normalization = "0.1"

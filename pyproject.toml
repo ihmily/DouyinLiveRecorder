@@ -129,29 +129,48 @@ Changelog = "https://github.com/y123ao6/DouyinLiveRecorder/releases"
 Sponsor = "https://github.com/sponsors/y123ao6"
 
 [build-system]
-# 下限 84.1.0 = GHSA-xmj3-9gf7-h52w 修复版（Wheel.install_as_egg 命名空间路径逃逸，Windows 下可在目标目录外写 __init__.py）；
-# 本仓 pip/uv 安装链路不走该旧式 egg 路径，抬下限属解析面加固——防隔离构建环境解析到受影响版本。
-requires = ["setuptools>=84.1.0", "wheel"]
-build-backend = "setuptools.build_meta"
+# maturin 后端:PyO3 扩展(src._dlr_core,Rust 侧源码 rust/)随发行包编译(规格
+# docs/rust-acceleration/spec-phase1-url-matching.md §6.1)。下限 1.9 = 本仓切换时
+# 实测可用的 1.x 线(构建隔离环境解析到的实际版本以 uv.lock/构建日志为准),上限 <2 防
+# 主版本破坏性变更;抬下限须与 CI/Docker 侧的 maturin 版本对齐后统一动。
+# [历史注] 原 backend 为 setuptools.build_meta,requires = ["setuptools>=84.1.0", "wheel"],
+# 下限 84.1.0 是 GHSA-xmj3-9gf7-h52w 修复版(Wheel.install_as_egg 命名空间路径逃逸,Windows 下
+# 可在目标目录外写 __init__.py)的解析面加固;切 maturin 后该加固点失去作用对象(maturin 不走
+# 旧式 egg 路径),保留本注作为历史事实,防止后人误以为可回退 setuptools 而不补下限。
+requires = ["maturin>=1.9,<2.0"]
+build-backend = "maturin"
 
-[tool.setuptools]
-# 子包必须显式列出：显式 packages 不递归发现，漏列会让 `pip install .` 产出的发行包缺失
-# src/platforms（各平台弹幕采集器）与 src/proto（抖音弹幕 protobuf），运行时以
-# ModuleNotFoundError 炸在导入链上（egg-info/SOURCES.txt 可核对）。src.gui_qt / src.gui_qt.pages
-# 同理：gui.py:main() 委托到 src.gui_qt.app.main()，main_window.py 又相对导入
-# .pages.{config,danmaku,dashboard,quality,runlog}——漏列任一子包，装出的 douyin-recorder-gui
+[tool.maturin]
+# 布局:Rust crate 在 rust/(manifest-path 指入),Python 源码以仓库根为 python-source。
+# 与 setuptools 时代的对账关系:packages 五项收敛为 python-packages = ["src"](子包
+# gui_qt/platforms/proto 随父包递归打包,不需要逐一列出);py-modules 五项无包目录可挂,
+# 经 include 逐文件带上——漏列会让 [project.scripts] 三入口装出后 ModuleNotFoundError。
+# 安装面对账基准:切换前 setuptools 基线 wheel 的 86 项清单,内容面必须一致(仅新增
+# _dlr_core 扩展与 WHEEL 标签从 py3 变 cp314-abi3 属预期差异)。
+manifest-path = "rust/Cargo.toml"
+python-source = "."
+python-packages = ["src"]
+module-name = "src._dlr_core"
+features = ["pyo3/extension-module"]
+# 子包必须显式保证进包:显式列 python-packages 不依赖 maturin 的发现逻辑,漏项会让
+# src/platforms(各平台弹幕采集器)与 src/proto(抖音弹幕 protobuf)以 ModuleNotFoundError
+# 炸在导入链上(基线 wheel 的 filelist.txt 可核对)。src.gui_qt / src.gui_qt.pages 随
+# 父包 src 一并递归;gui.py:main() 委托到 src.gui_qt.app.main(),main_window.py 又相对导入
+# .pages.{config,danmaku,dashboard,quality,runlog}——漏列任一子包,装出的 douyin-recorder-gui
 # 入口在第一段导入就 ModuleNotFoundError。
-packages = ["src", "src.gui_qt", "src.gui_qt.pages", "src.platforms", "src.proto"]
-# 顶层单文件模块：保证 [project.scripts] 三个入口（main/gui/web）安装后可用
-py-modules = ["main", "web", "gui", "i18n", "msg_push"]
-
-[tool.setuptools.package-data]
-src = ["javascript/*.js"]
-# douyin.proto 是 douyin_pb2.py 的生成源：跨大版本升级 protobuf runtime 前须用同代 protoc
-# 重新生成（见上方 F-14 注释），故必须随发行包分发；漏列会让 sdist 里只剩生成物没有源定义
-"src.proto" = ["*.proto"]
-# 注：i18n/ 翻译目录不是 Python 包（无 __init__.py），无法通过 package-data 分发；
-# .mo 文件随 git 仓库、发布 zip（build_exe.py）与 Docker 镜像分发。
+include = [
+    { path = "main.py", format = ["sdist", "wheel"] },
+    { path = "web.py", format = ["sdist", "wheel"] },
+    { path = "gui.py", format = ["sdist", "wheel"] },
+    { path = "i18n.py", format = ["sdist", "wheel"] },
+    { path = "msg_push.py", format = ["sdist", "wheel"] },
+    # package-data 对应面:js 签名脚本(运行时经 node 钉定哈希加载)与 douyin.proto
+    # (douyin_pb2.py 的生成源,跨大版本升级 protobuf 前须同代 protoc 重生成,漏列则
+    # sdist 只剩生成物没有源定义)。i18n/ 翻译目录不是 Python 包,不进 wheel,随 git
+    # 仓库、发布 zip(build_exe.py)与 Docker 镜像分发——与 setuptools 时代口径一致。
+    { path = "src/javascript/*.js", format = ["sdist", "wheel"] },
+    { path = "src/proto/*.proto", format = ["sdist", "wheel"] },
+]
 
 # 运行时兼容范围的唯一事实源（CI 矩阵 / Docker 构建参数 / 静态检查目标 / 文档均按此对齐，
 # 回归锁在 tests/test_runtime_version_compat.py）。下限保持 3.14：全库 PEP 758 无括号多异常

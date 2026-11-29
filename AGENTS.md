@@ -95,7 +95,8 @@
 - **开发 / 构建 / GUI 依赖**: `pip install .[dev]`（pytest / pytest-asyncio / pytest-cov / black / isort / mypy / pre-commit）/`.[build]`（PyInstaller>=6.10.0）/`.[gui]`（PySide6 一条）；三者均不进运行时清单。
 - **i18n 依赖**: PyYAML（zh_TW.yaml 加载；缺失时仅损失 YAML 格式）。
 - **GUI 包版本下限**: `PySide6>=6.12.0`（`requirements.txt`、`pyproject.toml` 运行时依赖与 `[gui]` 三处同值）。
-- **安全下限**: `starlette>=1.3.1`、`urllib3>=2.8.0`、`h2>=4.4.1`、`brotli>=1.2.1`。优先抬下限而非 `--ignore-vuln` 白名单。构建侧下限：`[build-system]` `setuptools>=84.1.0`（GHSA-xmj3-9gf7-h52w 修复版；deps-audit 只派生自 requirements.txt，不覆盖该下限）。
+- **安全下限**: `starlette>=1.3.1`、`urllib3>=2.8.0`、`h2>=4.4.1`、`brotli>=1.2.1`。优先抬下限而非 `--ignore-vuln` 白名单。
+- **Rust 扩展（PyO3）**: 构建后端为 maturin（`[build-system]` `requires = ["maturin>=1.9,<2"]`；原 setuptools>=84.1.0 下限是 GHSA-xmj3-9gf7-h52w 解析面加固，切 backend 后历史注见 pyproject）。工具链钉定 `rust/rust-toolchain.toml`（1.100.1）；扩展模块 `src._dlr_core`（abi3-py314 单产物覆盖 3.14/3.15），Python 侧 `_dlr_core_mod` 缺失时降级纯 Python、调用点零改动；差分锁 `tests/test_differential_rust_core.py`（CI `rust-ext` job 强制编译扩展后跑差分，防全 skip 假绿）；行为契约规格见 `docs/rust-acceleration/spec-phase1-url-matching.md`。deps-audit 只派生自 requirements.txt，不覆盖该节。
 - **依赖缺失排查**: venv 缺包表现为测试收集期 `ModuleNotFoundError`，先核对 `pip list` 与 `requirements.txt` 差异再怀疑代码。
 
 ## 测试

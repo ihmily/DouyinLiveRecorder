@@ -57,6 +57,24 @@ RUN /opt/venv/bin/pip install --upgrade pip \
            && /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.nogui.txt; \
        fi
 
+# Rust 工具链引导层：实际版本由 rust/rust-toolchain.toml 钉定，cargo/maturin 首次调用时
+# rustup 按该文件自动拉取。与 CI rust-ext job 同口径（规格 §6.3）。
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+# 源码入构建阶段：放在依赖层**之后**拷贝，源码变更只使后续层失效，依赖层缓存不受影响。
+# .dockerignore 裁剪构建上下文（rust/target 等不入上下文）。
+COPY . /build
+
+# 编译 PyO3 扩展（maturin 后端随 pip wheel 触发 cargo）并把扩展 .so 提取到 /ext：
+# 运行阶段源码直跑（python main.py），/app/src 包在 sys.path 上遮蔽 site-packages，
+# 扩展必须落在源码树内才可见——安装进 venv 的副本会被遮蔽而走降级路径。
+RUN /opt/venv/bin/pip wheel --no-deps -w /wheels /build \
+    && python -c "import glob,zipfile;w=glob.glob('/wheels/*.whl')[0];z=zipfile.ZipFile(w);z.extractall('/ext',members=[n for n in z.namelist() if n.startswith('src/_dlr_core')])" \
+    && ls -la /ext/src
+
 # -----------------------------------------------------------------------------
 # 阶段2：运行阶段 - 最小化运行镜像
 # -----------------------------------------------------------------------------
@@ -159,6 +177,9 @@ COPY --from=builder /opt/venv /opt/venv
 #   （tests/ scripts/ typings/ uv.lock 等）、文档、运行期产物（logs/ downloads/ backup_config/，
 #   改由卷挂载提供）、平台二进制与 config/*.ini（含凭据）。
 COPY --chown=recorder:recorder . ./
+
+# PyO3 扩展并入源码树（构建阶段 /ext/src 提取产物）：见构建阶段注释的遮蔽说明
+COPY --from=builder --chown=recorder:recorder /ext/src/ /app/src/
 
 # 预建运行期目录（日志 / 录制产物 / 配置备份），使卷挂载前目录已存在且归属 recorder
 RUN mkdir -p logs downloads backup_config \
