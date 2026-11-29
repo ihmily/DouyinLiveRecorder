@@ -7,20 +7,23 @@
 # 语义基准 = 各函数 Python 原体 + 本文件语料;语料含既有回归用例的输入形态、urlsplit
 # 3.14 实测角例(2026-11-29 取证:IPvFuture/IPv4 入括号/zone/端口/NFKC)、clean_name 的
 # Unicode 重语义样本(ZWJ/旗帜/皮肤色调/保留名/60 码点边界)。
+from typing import Any
+
 import pytest
 
+_dlr_core_module: Any = None
 try:
-    from src import _dlr_core as _dlr_core_module
+    from src import _dlr_core as _dlr_core_module_impl
 
-    _HAVE_EXT = _dlr_core_module is not None
+    _dlr_core_module = _dlr_core_module_impl
+    _HAVE_EXT = True
 except ImportError:
-    _dlr_core_module = None
     _HAVE_EXT = False
 
 pytestmark = pytest.mark.skipif(not _HAVE_EXT, reason="Rust 扩展未编译(降级形态,差分跳过)")
 
 
-def _call_py(module, func_name, *args):
+def _call_py(module: Any, func_name: str, *args: Any) -> Any:
     # 基准侧:monkeypatch 派发头标志为 None,函数走纯 Python 原体
     orig = module._dlr_core_mod
     module._dlr_core_mod = None
@@ -30,13 +33,13 @@ def _call_py(module, func_name, *args):
         module._dlr_core_mod = orig
 
 
-def _call_rust(module, func_name, *args):
+def _call_rust(module: Any, func_name: str, *args: Any) -> Any:
     # 加速侧:标志为扩展模块(与本仓启用形态一致),派发头委托 Rust
     module._dlr_core_mod = _dlr_core_module
     return getattr(module, func_name)(*args)
 
 
-def _call_matcher_py(matcher_factory, url, *args):
+def _call_matcher_py(matcher_factory: Any, url: str, *args: Any) -> Any:
     # 闭包形态的差分:工厂与闭包**都必须**在标志置 None 的调用窗口内执行——
     # 工厂出窗口返回、闭包出窗口调用,都会走 Rust 路径,退化为 rust-vs-rust 假差分
     # (2026-11-29 变异验证两次实锤的缺陷形态:①只 patch 工厂;②闭包出窗口调用。勿回退)。
@@ -145,7 +148,7 @@ _HOST_LABELS_CORPUS = [
 
 @pytest.mark.parametrize("url", _URL_CORPUS)
 @pytest.mark.parametrize("entries", _PROXY_ENTRIES_CORPUS)
-def test_differential_host_in_platform_list(url, entries):
+def test_differential_host_in_platform_list(url: str, entries: list[str] | None) -> None:
     import main
 
     assert _call_py(main, "_host_in_platform_list", url, entries) == _call_rust(
@@ -155,7 +158,7 @@ def test_differential_host_in_platform_list(url, entries):
 
 @pytest.mark.parametrize("url", _URL_CORPUS)
 @pytest.mark.parametrize("labels", _HOST_LABELS_CORPUS)
-def test_differential_host_matches_labels(url, labels):
+def test_differential_host_matches_labels(url: str, labels: list[str]) -> None:
     import main
 
     # 工厂与闭包都在窗口内:见 _call_matcher_py 注释(假差分缺陷形态)
@@ -165,21 +168,17 @@ def test_differential_host_matches_labels(url, labels):
 
 
 @pytest.mark.parametrize("url", _URL_CORPUS)
-def test_differential_stream_path_suffix(url):
+def test_differential_stream_path_suffix(url: str) -> None:
     import main
 
-    assert _call_py(main, "_stream_path_suffix", url) == _call_rust(
-        main, "_stream_path_suffix", url
-    )
+    assert _call_py(main, "_stream_path_suffix", url) == _call_rust(main, "_stream_path_suffix", url)
 
 
 @pytest.mark.parametrize("url", _URL_CORPUS)
-def test_differential_is_recordable_url(url):
+def test_differential_is_recordable_url(url: str) -> None:
     from src import stream_select as ss
 
-    assert _call_py(ss, "_is_recordable_url", url) == _call_rust(
-        ss, "_is_recordable_url", url
-    )
+    assert _call_py(ss, "_is_recordable_url", url) == _call_rust(ss, "_is_recordable_url", url)
 
 
 # contains_url 语料:配置行「画质字段 vs 网址」判别,含 _URL_PATTERN 边界形态
@@ -201,7 +200,7 @@ _CONTAINS_URL_CORPUS = [
 
 
 @pytest.mark.parametrize("string", _CONTAINS_URL_CORPUS)
-def test_differential_contains_url(string):
+def test_differential_contains_url(string: str) -> None:
     from src import stream_select as ss
 
     assert _call_py(ss, "contains_url", string) == _call_rust(ss, "contains_url", string)
@@ -243,7 +242,7 @@ _CLEAN_NAME_CORPUS = [
 
 
 @pytest.mark.parametrize("text", _CLEAN_NAME_CORPUS)
-def test_differential_clean_name(text):
+def test_differential_clean_name(text: str) -> None:
     from src import stream_select as ss
 
     # 双侧都经生产派发头(main.rstr / main.clean_emoji 以相同实参传给 Rust)
@@ -270,7 +269,7 @@ _QUALITY_CORPUS = [
 
 
 @pytest.mark.parametrize("qn", _QUALITY_CORPUS)
-def test_differential_get_quality_code(qn):
+def test_differential_get_quality_code(qn: str) -> None:
     from src import stream_select as ss
 
     assert _call_py(ss, "get_quality_code", qn) == _call_rust(ss, "get_quality_code", qn)
@@ -279,7 +278,7 @@ def test_differential_get_quality_code(qn):
 # 分派表差分:全部平台解析器 matcher(生产闭包)在同一 URL 上双实现结果逐一一致——
 # 闭包经派发头读 main._dlr_core_mod,monkeypatch 该标志即切换其内层实现(静态锁
 # test_every_platform_host_matches_without_scheme 的差分版,覆盖 _match_host 全量标签)
-def test_differential_platform_matchers_consistency(monkeypatch):
+def test_differential_platform_matchers_consistency(monkeypatch: pytest.MonkeyPatch) -> None:
     import main
 
     matchers = [m for m, _ in main._PLATFORM_RESOLVERS]
@@ -292,7 +291,7 @@ def test_differential_platform_matchers_consistency(monkeypatch):
             assert py_result == rust_result, f"matcher 分歧: {url!r}"
 
 
-def test_differential_core_version_matches_project():
+def test_differential_core_version_matches_project() -> None:
     import tomllib
     from pathlib import Path
 

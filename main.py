@@ -150,7 +150,6 @@ from src.stream_select import (
 # 的 patch 目标与 9 处直调锁（末位放行 / 分片假绿），删除会让用例 AttributeError，故保留。
 from src.video_postprocess import _run_ffmpeg_checked, converts_mp4, generate_subtitles, get_startup_info
 
-
 # ---- Rust 加速层（可选降级） ----
 # 规格见 docs/rust-acceleration/spec-phase1-url-matching.md §3.2：扩展缺失（无 Rust 工具链的
 # 环境、降级路径）时 _dlr_core_mod 置 None，各热点函数的派发头回退纯 Python 原体，运行行为
@@ -158,6 +157,7 @@ from src.video_postprocess import _run_ffmpeg_checked, converts_mp4, generate_su
 _dlr_core_mod: Any = None
 try:
     from src import _dlr_core as _dlr_core_impl
+
     _dlr_core_mod = _dlr_core_impl
 except ImportError:
     pass  # pragma: no cover —— 扩展缺失属降级形态
@@ -310,7 +310,7 @@ _PROXY_PLATFORM_MIN_SUFFIX_LEN = 3
 def _host_in_platform_list(record_url: str, entries: list[str] | None) -> bool:
     # Rust 加速（规格 §3.2）：扩展缺失时走下方纯 Python 原体，行为不变
     if _dlr_core_mod is not None:
-        return _dlr_core_mod.host_in_platform_list(record_url, entries)
+        return cast(bool, _dlr_core_mod.host_in_platform_list(record_url, entries))
     if not entries:
         return False
     try:
@@ -1710,7 +1710,7 @@ def _match_host(*fragments: str) -> Callable[[str], bool]:
     def _m(url: str) -> bool:
         # Rust 加速（规格 §2.1）：叶子匹配下沉，标签归一仍在本工厂完成；缺失时走原体
         if _dlr_core_mod is not None:
-            return _dlr_core_mod.host_matches_labels(url, list(_labels))
+            return cast(bool, _dlr_core_mod.host_matches_labels(url, list(_labels)))
         try:
             parts = urlsplit(url)
         except ValueError:
@@ -1729,7 +1729,7 @@ def _match_host(*fragments: str) -> Callable[[str], bool]:
 def _stream_path_suffix(url: str) -> str:
     # Rust 加速（规格 §2.1）：splitext 的 nt/posix 平台语义在扩展内复刻；缺失时走原体
     if _dlr_core_mod is not None:
-        return _dlr_core_mod.stream_path_suffix(url)
+        return cast(str, _dlr_core_mod.stream_path_suffix(url))
     try:
         path = urlsplit(url).path
     except ValueError:

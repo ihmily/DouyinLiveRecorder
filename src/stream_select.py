@@ -16,7 +16,7 @@ import re
 import threading
 import time
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -27,7 +27,6 @@ import main
 from src import http_config as _http_config
 from src import utils
 
-
 # ---- Rust 加速层（可选降级） ----
 # 与 main.py 的同名块同一契约（规格 §3.2）：扩展缺失时 _dlr_core_mod 置 None，各热点函数的
 # 派发头回退纯 Python 原体，调用点零改动；差分测试经 monkeypatch 本标志切换双实现。
@@ -36,6 +35,7 @@ from src import utils
 _dlr_core_mod: Any = None
 try:
     from src import _dlr_core as _dlr_core_impl
+
     _dlr_core_mod = _dlr_core_impl
 except ImportError:
     pass  # pragma: no cover —— 扩展缺失属降级形态
@@ -47,9 +47,9 @@ _URL_PATTERN = re.compile(r"(https?://)?(www\.)?[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(
 
 # 判断 string 中是否包含类 URL 片段（用于区分配置行里的画质字段与网址）；返回布尔值
 def contains_url(string: str) -> bool:
-    # Rust 加速（规格 §3.2）：扩展缺失时走原体
+    # Rust 加速（规格 §3.2）：扩展缺失时走原体；_dlr_core_mod 标注 Any，cast 收窄返回类型
     if _dlr_core_mod is not None:
-        return _dlr_core_mod.contains_url(string)
+        return cast(bool, _dlr_core_mod.contains_url(string))
     return _URL_PATTERN.search(string) is not None
 
 
@@ -70,7 +70,7 @@ _WINDOWS_RESERVED_NAMES = frozenset(
 def clean_name(input_text: str) -> str:
     # Rust 加速（规格 §4.2）：rstr/clean_emoji 以参数传入扩展，调用点签名不变；缺失时走原体
     if _dlr_core_mod is not None:
-        return _dlr_core_mod.clean_name(input_text, main.rstr, main.clean_emoji)
+        return cast(str, _dlr_core_mod.clean_name(input_text, main.rstr, main.clean_emoji))
     cleaned_name = re.sub(main.rstr, "_", input_text.strip()).strip("_")
     # 控制字符（0x00-0x1F）不在 rstr 的字符集内，但同样会让写盘失败
     cleaned_name = re.sub(r"[\x00-\x1f\x7f]", "_", cleaned_name).strip("_")
@@ -99,7 +99,7 @@ def clean_name(input_text: str) -> str:
 def get_quality_code(qn: str) -> str:
     # Rust 加速（规格 §3.2）：扩展缺失时走原体
     if _dlr_core_mod is not None:
-        return _dlr_core_mod.get_quality_code(qn)
+        return cast(str, _dlr_core_mod.get_quality_code(qn))
     quality_zh_to_en = {
         "原画": "OD",
         "蓝光": "BD",
@@ -334,7 +334,7 @@ def _is_recordable_url(url: str) -> bool:
     # Rust 加速（规格 §4.3）：urlsplit 惰性端口校验子集在扩展内复刻，安全语义由差分测试锁；
     # 缺失时走原体
     if _dlr_core_mod is not None:
-        return _dlr_core_mod.is_recordable_url(url)
+        return cast(bool, _dlr_core_mod.is_recordable_url(url))
     # 末位候选（last_resort）的放行语义只针对「网络 / CDN 拒绝」，但它原先对任何异常都
     # 成立。远端可控的 file:///…、concat:…、相对路径或以 '-' 开头的串会被当成「探针异常但
     # 末位可用」直接塞进 -i：前者把本地文件读进录制产物，后者是 ffmpeg 选项注入。
