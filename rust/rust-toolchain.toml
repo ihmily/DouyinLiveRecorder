@@ -1,0 +1,6 @@
+# 钉定 Rust 工具链:CI / 本地 / Docker 三侧同版本,防「本地绿 CI 红」的编译器差异面。
+# 1.100.1 = 2026-11-05 stable,本机 winget rustup 实测安装版本(2026-11-29)。
+# 抬版本属构建链变更:须同步核对 maturin/PyO3 兼容并在日志章节记录。
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"

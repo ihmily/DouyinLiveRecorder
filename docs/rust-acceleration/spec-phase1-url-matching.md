@@ -39,7 +39,7 @@ spider.py 解析热点须先做纯函数抽取(解析器与 HTTP 解耦),另出�
 
 ### 3.1 Crate 与模块形态
 
-- 顶层新增 `rust/`(cargo crate,包名 `douyin-live-recorder-core`),产出 PyO3 扩展模块 **`_dlr_core`**(Windows `.pyd` / POSIX `.so`)。
+- 顶层新增 `rust/`(cargo crate,包名 `douyin-live-recorder-core`),产出 PyO3 扩展模块 **`src._dlr_core`**(Windows `.pyd` / POSIX `.so`;挂 `src` 包下,与全仓绝对导入风格一致)。
 - `rust-toolchain.toml` 钉 Rust 工具链版本;依赖最低集:`pyo3` + `regex`(含 `regex` 特性所需 unicode 支撑)。不引入 async/serde 等重依赖。
 - **abi3**:`pyo3` 开 `abi3-py314` 特性,一个编译产物同时覆盖 Python 3.14/3.15,CI 四组合矩阵不为每个 Python 版本单独编译。
 - Rust 侧单测 `#[cfg(test)]` 走 `cargo test`;扩展模块附 `_dlr_core.pyi` 存根(mypy 消费)。
@@ -51,8 +51,9 @@ spider.py 解析热点须先做纯函数抽取(解析器与 HTTP 解耦),另出�
 ```python
 # Rust 加速可选:扩展缺失(无 Rust 工具链的环境、降级路径)时保持纯 Python 实现,运行行为不变。
 # 两个分支下 host_in_platform_list 均有定义:上方纯 Python 版在前,下方扩展版覆盖在后;调用点零改动。
+# 扩展模块挂 src 包下(src._dlr_core,maturin module-name),与全仓「from src import …」绝对导入风格一致。
 try:
-    from _dlr_core import host_in_platform_list as _rust_host_in_platform_list
+    from src._dlr_core import host_in_platform_list as _rust_host_in_platform_list
 except ImportError:
     _rust_host_in_platform_list = None
 if _rust_host_in_platform_list is not None:
