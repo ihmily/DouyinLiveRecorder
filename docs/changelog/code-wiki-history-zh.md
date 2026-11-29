@@ -6361,3 +6361,13 @@ black 全仓 134 文件全绿、isort 全绿、`check_annotations` 全通过、`
 - **改动面**：仅 `.agents/skills/comment-refactor-at-scale/SKILL.md` frontmatter description 压缩，1314 → 1000 字符（YAML `>-` 折叠后按字符数计，余量 24）：流水线枚举压缩为箭头摘要（六维等价证明维度、审计、波次恢复等细节正文 Overview 与 references/ 未动）；「Use when」触发句与触发词清单逐字保留，并补齐 AGENTS.md 表格登记的「纯注释重构、批量文本改写」两触发词；「Not for」句移除 `superpowers:dispatching-parallel-agents` 括号引用（正文 When To Use 段未动）。
 - **不变量**：frontmatter `name` 与目录名一致、AGENTS.md 引用与「事实源」声明未动；`check_skill_agents_consistency.py` 7 条目一致；正文（合并说明 / Overview / When To Use / pipeline）零改动。
 - **DoD 豁免**：纯文档改动执行 1+4+6；终态门禁读数见当日工作日志。
+
+## 2026-11-29 — PyO3 热点迁移 Phase 1:Rust 扩展 src._dlr_core 与 maturin 后端(v4.8.0 周期内,按获批规格 docs/rust-acceleration/spec-phase1-url-matching.md 执行)
+
+- **背景**:用户决策链「全仓换 Rust → 混合 PyO3 热点迁移 → 试点先 URL 匹配/归一化、后 spider.py」,设计获批后按 maturin 集成落地。
+- **构建链(M1)**:`[build-system]` 切 maturin(`requires = ["maturin>=1.9,<2"]`;setuptools>=84.1.0 下限转历史注,防误回退);`[tool.maturin]` 对账 setuptools 发行面(python-packages=[src] + 五 py-modules include + js/proto package-data),基线 wheel 80 项零缺失、唯一新增 `src/_dlr_core.pyd`;`rust/` crate(abi3-py314 单产物覆盖 3.14/3.15)+ `rust-toolchain.toml` 钉 1.100.1;uv.lock 零变化。
+- **函数下沉(M2)**:rust/src/lib.rs 内置 urlsplit 3.14 复刻子集(lstrip C0+space/\t\r\n 移除/scheme 字符集/netloc 切分/hostname zone 保留/port 惰性校验 isdigit+isascii+0-65535/括号失配、IPv4 入括号、IPvFuture、NFKC 注入全部构造期报错)+ 六函数(host_in_platform_list、host_matches_labels、stream_path_suffix、contains_url、clean_name、get_quality_code、is_recordable_url)+ rstr 字符类翻译器(Python 身份转义 → regex crate);clean_name 的 rstr 编译结果按原串缓存(未缓存实测 0.06x 回退,缓存后 2.02x)。Python 侧派发头模式:`_dlr_core_mod` 缺失时走纯 Python 原体,调用点零改动;`src/_dlr_core.pyi` 存根供 mypy。
+- **测试(M3)**:tests/test_differential_rust_core.py 差分 1006 用例全绿(共享 URL 语料含 urlsplit 3.14 实测角例:IPvFuture 合法、IPv4 入括号报错、空 zone 非法、NFKC 注入构造期 ValueError);变异验证×2(标签边界 → 4 failed、端口越界 → 2 failed,与效应精确吻合)证明差分真能抓回归;变异过程实锤「闭包出 patch 窗口调用 = rust-vs-rust 假差分」缺陷形态并写进测试注释防回退;cargo test 5/5。
+- **基础设施(M4)**:ci.yml 新增 rust-ext job(断言扩展导入后跑差分与 cargo test,pytest 从非仓库根 CWD 执行避开 src 包遮蔽;ci-summary 纳入);build-verify 补 Rust 工具链;Dockerfile 构建段 rustup + pip wheel + .so 提取、运行段并入 /app/src(源码直跑形态 src 包遮蔽 site-packages,扩展必须落源码树内);build_exe.py hidden_common 显式收 src._dlr_core;.dockerignore 排 rust/target;AGENTS.md「依赖管理」节 maturin/Rust 扩展条目同源。
+- **性能基线(2026-11-29 本机同轮 timeit,µs/次)**:is_recordable_url 3.01→0.35(8.52x)、contains_url 0.71→0.24(2.99x)、get_quality_code 0.26→0.12(2.17x)、clean_name 1.62→0.80(2.02x)、stream_path_suffix 0.53→0.34(1.57x)、host_in_platform_list 1.55→1.06(1.46x)、host_matches_labels 闭包 2.03→1.97(1.03x);全部不劣化,达规格 §7 验收口径。
+- **语义裁定注**:clean_name('CON.txt') 实测 'CON_txt'(rstr 含 '.',点先于保留名检查被替换;源码注释「CON.txt → CON_.txt」形态不可达,差分以实测为准);main.rstr 类内末尾字符是 U+00A0 不间断空格,非普通空格。

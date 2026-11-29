@@ -178,3 +178,6 @@ _probe_*.py
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ---------- Rust 构建产物（maturin 在镜像构建阶段内编译，不随上下文进镜像） ----------
+rust/target/

@@ -264,6 +264,10 @@ DouyinLiveRecorder/
 │   ├── en_US.json                     # 英语（美国）目录（JSON 格式）
 │   ├── en_GB.json                     # 英语（英国）目录（JSON 格式）
 │   └── zh_TW.yaml                     # 繁体中文目录（YAML 格式）
+├── rust/                                # PyO3 扩展 crate（src._dlr_core 的 Rust 源码，maturin 编译）
+│   ├── Cargo.toml                      # crate 清单（abi3-py314 单产物覆盖 Python 3.14/3.15）
+│   ├── rust-toolchain.toml             # Rust 工具链钉定（CI/本地/Docker 三侧同版）
+│   └── src/lib.rs                      # 热点函数下沉实现 + urlsplit 复刻子集（差分锁语义）
 ├── typings/                             # 第三方库类型存根（仅静态检查用）
 ├── ffmpeg/                              # FFmpeg 二进制目录（Windows，git 忽略 exe）
 ├── node/                                # Node.js 二进制目录（Windows，git 忽略）
@@ -1590,6 +1594,8 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 > **本节索引**：以下条目的逐字正文已于 2026-10-31 迁入 [归档卷](docs/changelog/code-wiki-history-zh.md) 的「迁入：当前发布周期」一节；本节仅保留标题索引，按标题原文可在归档卷检索。
 >
 > **v4.7.0 概要（2026-11-01）**：① 发布链钉定动态化——node 槽以 GPG 验签官方 SHASUMS 为判据（`--pin-source adopt`），ffmpeg 三槽取构建当日官方清单值（advisory 经 `ADVISORY_ADOPT_ACK` 显式放行、linux 随最新月末标签解析直链），静态表退为回退基线，上游滚动不再打断发布；② 运行时钉定随 node v26.13.0 重钉（Node 26 转 LTS 首条 lts 漂移）；③ 发布构建修复——Linux GUI 冒烟补装 Qt 运行库（镜像 ci.yml 16 包 + libxcb-xkb1/util1 超集）、发布凭据校验收窄「同键位」比对根治 SEV-2213 误报、POSIX 优雅停止标记补置；④ 安全下限抬升——setuptools 构建下限 84.1.0（GHSA-xmj3-9gf7-h52w）、brotli 1.2.1（PYSEC-2026-4322）；⑤ CI Linux 三处平台敏感用例转平台无关。
+
+### v4.8.0 (2026-11-29) — PyO3 热点迁移 Phase 1：Rust 扩展 src._dlr_core（abi3-py314）+ maturin 构建后端；六函数下沉（URL 匹配/归一化），差分 1006 用例锁语义、变异×2 验证；CI rust-ext job、Docker Rust 构建段、PyInstaller 收扩展；基线全部不劣化（最高 8.52x）
 
 ### v4.8.0 (2026-11-16) — Skill description 超限修复：comment-refactor-at-scale description 压缩至 1024 字符限额内（1314 → 1000），Skill 恢复可用清单
 

@@ -736,6 +736,54 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # ── 3b. Rust 扩展（PyO3）专项 ───────────────────────────────────────────
+  # 规格 docs/rust-acceleration/spec-phase1-url-matching.md §6.2：test 矩阵不装项目本体，
+  # 差分用例在扩展缺失时整文件 skip——「编译坏了」会伪装成通过。故本 job 强制走
+  # maturin 编译，先断言扩展导入，再跑差分与 cargo test；pytest 须在非仓库根 CWD 执行
+  # （仓库根的 src/ 包会把 site-packages 里带扩展的安装面整个遮蔽掉）。
+  rust-ext:
+    name: Rust Extension (PyO3 abi3 + differential)
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python ${{ needs.setup.outputs.python_min }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ needs.setup.outputs.python_min }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
+
+      # rustup 只装引导层（--default-toolchain none）：实际工具链版本由 rust/rust-toolchain.toml
+      # 钉定，cargo/maturin 首次调用时 rustup 按该文件自动拉取，版本漂移在 CI 即红。
+      - name: Setup Rust toolchain (pinned by rust/rust-toolchain.toml)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Install test deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest pytest-asyncio
+
+      # 扩展未产出时差分会整文件 skip，此断言保证「skip = 编译坏了」不可能伪装成绿
+      - name: Install project (maturin builds src._dlr_core) and assert import
+        run: |
+          pip install --no-deps .
+          mkdir -p /tmp/extcheck && cd /tmp/extcheck
+          python -c "from src import _dlr_core; assert _dlr_core.core_version(), 'extension import failed'"
+
+      - name: Differential tests (extension active, skip would mask regressions)
+        run: python -m pytest "$GITHUB_WORKSPACE/tests/test_differential_rust_core.py" -q
+
+      - name: Rust unit tests (cargo test)
+        run: cargo test --manifest-path rust/Cargo.toml
+
   # ── 4. 并发 / 线程安全专项测试 ───────────────────────────────────────────
   # 覆盖「每 room 独立事件循环」模型下的跨循环 asyncio.Lock、跨 await 持有的
   # threading.RLock 去重、速率限制等回归点。此类测试天然只触及并发相关代码，
@@ -886,6 +934,14 @@ jobs:
         with:
           node-version: ${{ needs.setup.outputs.node_version }}
 
+      # pip install ".[build]" 经 maturin 后端触发 cargo 编译 PyO3 扩展；打包环境必须能产出
+      # src._dlr_core，否则 build_exe.py 冒烟里扩展不可用（降级形态）而失去验证意义。
+      # rustup 只装引导层，工具链版本由 rust/rust-toolchain.toml 钉定（与 rust-ext job 同口径）。
+      - name: Setup Rust toolchain (pinned by rust/rust-toolchain.toml)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
       # xvfb：GUI（PySide6）冒烟需要虚拟显示（Qt 离屏后端只覆盖测试，冒烟要真实窗口）。
       # Qt 运行库与 test job 同一组：smoke_gui() 起的正是带 PySide6 窗口层的打包产物，
       # 缺 libEGL.so.1 时进程一起来就崩（与 test job 那次 collection error 同源故障面），
@@ -986,6 +1042,7 @@ jobs:
       - deps-audit
       - typecheck
       - test
+      - rust-ext
       - concurrency-test
       - integration-verify
       - build-verify

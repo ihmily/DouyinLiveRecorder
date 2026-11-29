@@ -217,6 +217,9 @@ hidden_common = [
     'src.async_http',              # main.py 经 __import__ 动态导入
     'h2',                            # httpx[http2] 懒加载依赖
     'exejs',                         # PyExecJS 继任者，try/except 条件导入需显式收集
+    'src._dlr_core',                 # PyO3 扩展：try/except 条件导入需显式收集；扩展缺失时
+                                     # 派发头自动降级纯 Python（缺隐藏导入只告警不中断打包），
+                                     # 但带 Rust 工具链的打包环境（CI rust-ext）必须产出扩展包。
 ]
 # uvicorn 的协议/事件循环模块均为运行时按字符串导入，必须全量收集
 hidden_web = hidden_common + collect_submodules('uvicorn')
