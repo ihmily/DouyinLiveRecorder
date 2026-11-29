@@ -14,6 +14,8 @@ __pycache__/
 
 # C extensions
 *.so
+# PyO3 扩展的 Windows 形态（rust/ 构建产物；maturin develop / 本地构建会落 src/_dlr_core.pyd）
+*.pyd
 
 # Distribution / packaging
 # 仓库当前保留一份已跟踪的 DouyinLiveRecorder.egg-info 元数据快照；下列规则仅阻止

@@ -151,6 +151,18 @@ from src.stream_select import (
 from src.video_postprocess import _run_ffmpeg_checked, converts_mp4, generate_subtitles, get_startup_info
 
 
+# ---- Rust 加速层（可选降级） ----
+# 规格见 docs/rust-acceleration/spec-phase1-url-matching.md §3.2：扩展缺失（无 Rust 工具链的
+# 环境、降级路径）时 _dlr_core_mod 置 None，各热点函数的派发头回退纯 Python 原体，运行行为
+# 不变，调用点零改动。差分测试经 monkeypatch 本标志在双实现间切换并锁语义一致。
+_dlr_core_mod: Any = None
+try:
+    from src import _dlr_core as _dlr_core_impl
+    _dlr_core_mod = _dlr_core_impl
+except ImportError:
+    pass  # pragma: no cover —— 扩展缺失属降级形态
+
+
 # 版本号唯一事实源是 pyproject.toml；解析失败时回退 v0.0.0
 # 已安装发行包时走 importlib.metadata；源码直跑取不到包名，只能自行解析 pyproject.toml
 def _read_version_from_pyproject() -> str:
@@ -296,6 +308,9 @@ _PROXY_PLATFORM_MIN_SUFFIX_LEN = 3
 
 
 def _host_in_platform_list(record_url: str, entries: list[str] | None) -> bool:
+    # Rust 加速（规格 §3.2）：扩展缺失时走下方纯 Python 原体，行为不变
+    if _dlr_core_mod is not None:
+        return _dlr_core_mod.host_in_platform_list(record_url, entries)
     if not entries:
         return False
     try:
@@ -1693,6 +1708,9 @@ def _match_host(*fragments: str) -> Callable[[str], bool]:
     _labels = tuple(label for label in _labels if label)
 
     def _m(url: str) -> bool:
+        # Rust 加速（规格 §2.1）：叶子匹配下沉，标签归一仍在本工厂完成；缺失时走原体
+        if _dlr_core_mod is not None:
+            return _dlr_core_mod.host_matches_labels(url, list(_labels))
         try:
             parts = urlsplit(url)
         except ValueError:
@@ -1709,6 +1727,9 @@ def _match_host(*fragments: str) -> Callable[[str], bool]:
 # 必须只看 path：整串子串匹配会让 ?a=.flv 形态的内网地址命中自定义流分支，
 # 被原样送进 ffmpeg 的 -i（SSRF 投递通道）。只看 path 仍兼容带 query/fragment 的合法地址。
 def _stream_path_suffix(url: str) -> str:
+    # Rust 加速（规格 §2.1）：splitext 的 nt/posix 平台语义在扩展内复刻；缺失时走原体
+    if _dlr_core_mod is not None:
+        return _dlr_core_mod.stream_path_suffix(url)
     try:
         path = urlsplit(url).path
     except ValueError:
