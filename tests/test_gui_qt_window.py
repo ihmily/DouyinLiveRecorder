@@ -5,7 +5,8 @@
 #
 # 锁：五个页面只在栈里构建一次、切页不重建（重建丢日志）；主题切换后 QSS 与状态点颜色
 # 跟上；日志批次经定时器刷进终端控件（跨线程投递）；画质降级行解析（i18n 派生正则）；
-# 退出序列不阻塞（shutdown 走后台线程，Signal 回主线程才销毁）。
+# 退出序列不阻塞（shutdown 走后台线程，Signal 回主线程才销毁）；侧栏偏好下拉的滚轮
+# 只在选中（有焦点）后切换选项，未选中时交还外层滚动区。
 
 import os
 from pathlib import Path
@@ -22,11 +23,14 @@ pytest.importorskip(
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QScrollArea, QVBoxLayout, QWidget  # noqa: E402
 
 import i18n  # noqa: E402
 from src.gui_qt.main_window import MainWindow  # noqa: E402
 from src.gui_qt.theme import FOLLOW_SYSTEM_ID, THEME_DARK, THEME_LIGHT  # noqa: E402
+from src.gui_qt.widgets import ArrowComboBox  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -227,3 +231,59 @@ def test_follow_system_theme_writes_empty_preference(window: MainWindow) -> None
     assert not any("写回失败" in line for line, _level in window._pending_log_lines)
     text = Path(window.main_config_file).read_text(encoding="utf-8-sig")
     assert "gui_theme =" in text
+
+
+def test_pref_combo_wheel_only_switches_after_focus(app: QApplication) -> None:
+    # 侧栏四个偏好下拉共用 ArrowComboBox：滚轮在「未选中」时必须完全无副作用。
+    # 旧行为是 QComboBox 默认（WheelFocus + 滚轮翻选项）：鼠标划过滚动中的侧栏就会
+    # 改主题 / 缩放 / 语言 / 字体，用户本意只是滚动。判据四条的每一条都对应一个失效路径：
+    # ① 未聚焦时索引不变；② 滚轮不得把焦点抢给下拉（否则「有焦点才放行」恒为真）；
+    # ③ 被忽略的事件要交还外层 QScrollArea 正常滚动；④ 选中后仍保留原生滚轮切换。
+    # 真窗 + QTest.wheelEvent：焦点抢占发生在 QWidgetWindow 派发阶段，只在控件上
+    # sendEvent 测不到（实测 2026-11-30，PySide6 6.12）。
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    host = QWidget()
+    layout = QVBoxLayout(host)
+    focus_holder = QLineEdit()
+    combo = ArrowComboBox()
+    combo.addItems(["a", "b", "c"])
+    layout.addWidget(focus_holder)
+    layout.addWidget(combo)
+    layout.addStretch(1)
+    host.setMinimumHeight(2000)
+    scroll.setWidget(host)
+    scroll.resize(260, 180)
+    scroll.show()
+    focus_holder.setFocus()
+    app.processEvents()
+    try:
+        assert combo.focusPolicy() == Qt.FocusPolicy.StrongFocus, "WheelFocus 会让滚轮在 wheelEvent 之前抢焦点"
+        assert combo.hasFocus() is False, "前置控件应持有焦点（用例前提）"
+        window_handle = scroll.windowHandle()
+        assert window_handle is not None
+        bar = scroll.verticalScrollBar()
+        assert bar.maximum() > 0, "内容必须可滚动，否则判不出事件是否交还"
+
+        def wheel_over_combo() -> None:
+            QTest.wheelEvent(window_handle, QPointF(combo.mapTo(combo.window(), QPoint(5, 5))), QPoint(0, -120))
+            app.processEvents()
+
+        origin_index = combo.currentIndex()
+        origin_scroll = bar.value()
+        wheel_over_combo()
+        assert combo.currentIndex() == origin_index, "未选中时滚轮不得切换下拉选项"
+        assert combo.hasFocus() is False, "滚轮不得把焦点抢给下拉"
+        assert bar.value() > origin_scroll, "未选中时滚轮必须交还外层滚动区"
+
+        combo.setFocus()
+        # 上一步的滚动已把下拉移出视口，先滚回原处再验「选中后滚轮切换」，
+        # 否则滚轮落点不在下拉上，判的是空点而不是控件行为。
+        bar.setValue(origin_scroll)
+        app.processEvents()
+        wheel_over_combo()
+        assert combo.currentIndex() != origin_index, "选中后滚轮应保留原生切换"
+    finally:
+        scroll.hide()
+        scroll.deleteLater()
+        app.processEvents()

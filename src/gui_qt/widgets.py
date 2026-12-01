@@ -22,6 +22,7 @@ from PySide6.QtGui import (
     QSyntaxHighlighter,
     QTextCharFormat,
     QTextDocument,
+    QWheelEvent,
 )
 from PySide6.QtWidgets import (
     QComboBox,
@@ -93,6 +94,21 @@ class ArrowComboBox(QComboBox):
         self._arrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._arrow.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._place_arrow()
+        # QComboBox 默认 focusPolicy 是 WheelFocus（枚举值 15）：滚轮事件在进入 wheelEvent
+        # 之前就会先把焦点抢给下拉（实测 2026-11-30，PySide6 6.12 离屏真窗），于是
+        # 「无焦点不放行」的判断届时已恒为真，侧栏滚动时鼠标划过下拉仍会误改偏好。
+        # StrongFocus 保留点击 / Tab 聚焦，只剥掉「滚轮聚焦」这一条入口。
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        # 未选中（无焦点）时不接管滚轮：QComboBox 默认把滚轮当「翻选项」，侧栏里主题 /
+        # 缩放 / 语言 / 字体四个下拉只要被划过就改值，而用户本意往往只是滚动侧栏。
+        # 必须 ignore() 而不是 accept()：忽略后 Qt 沿父链转发，外层 QScrollArea 才能继续
+        # 正常滚动；已选中（点击 / Tab 取得焦点）时保留原生的滚轮切换。
+        if not self.hasFocus():
+            event.ignore()
+            return
+        super().wheelEvent(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

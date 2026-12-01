@@ -6371,3 +6371,12 @@ black 全仓 134 文件全绿、isort 全绿、`check_annotations` 全通过、`
 - **基础设施(M4)**:ci.yml 新增 rust-ext job(断言扩展导入后跑差分与 cargo test,pytest 从非仓库根 CWD 执行避开 src 包遮蔽;ci-summary 纳入);build-verify 补 Rust 工具链;Dockerfile 构建段 rustup + pip wheel + .so 提取、运行段并入 /app/src(源码直跑形态 src 包遮蔽 site-packages,扩展必须落源码树内);build_exe.py hidden_common 显式收 src._dlr_core;.dockerignore 排 rust/target;AGENTS.md「依赖管理」节 maturin/Rust 扩展条目同源。
 - **性能基线(2026-11-29 本机同轮 timeit,µs/次)**:is_recordable_url 3.01→0.35(8.52x)、contains_url 0.71→0.24(2.99x)、get_quality_code 0.26→0.12(2.17x)、clean_name 1.62→0.80(2.02x)、stream_path_suffix 0.53→0.34(1.57x)、host_in_platform_list 1.55→1.06(1.46x)、host_matches_labels 闭包 2.03→1.97(1.03x);全部不劣化,达规格 §7 验收口径。
 - **语义裁定注**:clean_name('CON.txt') 实测 'CON_txt'(rstr 含 '.',点先于保留名检查被替换;源码注释「CON.txt → CON_.txt」形态不可达,差分以实测为准);main.rstr 类内末尾字符是 U+00A0 不间断空格,非普通空格。
+
+## 2026-11-30 — 侧栏偏好下拉的滚轮交互收紧为「选中后才切换」(v4.8.0 周期内)
+
+- **背景**:侧栏「界面主题 / 界面缩放 / 语言 Language / 界面字体」四个方框叠在侧栏滚动区内,QComboBox 默认 focusPolicy 是 WheelFocus(枚举 15)且滚轮直接翻选项——滚动侧栏时鼠标划过方框就会改掉主题/缩放/语言/字体。
+- **根因(实测 2026-11-30,PySide6 6.12 离屏真窗 + QTest.wheelEvent)**:滚轮事件在 QWidgetWindow 派发阶段先按 WheelFocus 抢焦点、再进入 wheelEvent,只在 wheelEvent 里判 `hasFocus()` 时读数恒为 True,挡不住误切;只在控件上 `sendEvent` 也复现不出这个顺序。
+- **改动**:`src/gui_qt/widgets.py::ArrowComboBox` 两处——① `__init__` 设 `Qt.FocusPolicy.StrongFocus`(保留点击/Tab 聚焦,只剥掉滚轮聚焦入口);② 新增 `wheelEvent`:无焦点时 `event.ignore()` 把事件交还父链(外层 QScrollArea 继续正常滚动),有焦点时走原生切换。同一控件类覆盖侧栏四个偏好下拉与弹幕页筛选下拉。
+- **回归锁**:`tests/test_gui_qt_window.py::test_pref_combo_wheel_only_switches_after_focus` 四条判据——未聚焦时索引不变 / 滚轮不抢焦点(锁 StrongFocus)/ 被忽略的事件让外层滚动区照常滚动 / 聚焦后仍可滚轮切换。变异验证:临时去掉闸门 → 首条判据转红,当场还原。
+- **门禁**:black / isort / mypy 全绿;GUI Qt 两个测试文件 65 passed。
+- **DoD #2**:纯 GUI 交互改动,不涉及录制链路/选源/ffmpeg 参数/平台解析,无真机录制增量项。
