@@ -24,6 +24,7 @@
 - [贡献指南](#贡献指南)
 - [改动总览（按模块分类，2026-10-17）](#改动总览按模块分类2026-10-17)
 - [改动总览（按模块分类，2026-10-29）](#改动总览按模块分类2026-10-29)
+- [改动总览（按模块分类，2026-12-01）](#改动总览按模块分类2026-12-01)
 - [更新日志](#更新日志)
 
 ## 文档统计与索引
@@ -1578,6 +1579,53 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 ## 改动总览（按模块分类，2026-10-29）
 
 > 本轮新增 `.gitattributes`，将 119 个已跟踪文本文件的行尾由 CRLF 归一为 LF，`src/javascript/*.js` 由 `-text` 字节冻结；AST/字节级内容零改动，无配置项与依赖变化。完整文件清单、冲突修复过程与验证读数见 [`docs/changelog/code-wiki-history-zh.md`](docs/changelog/code-wiki-history-zh.md) 的 2026-10-29 条目。
+
+## 改动总览（按模块分类，2026-12-01）
+
+> 本轮汇总当前发布周期的完整改动集：`git status` / `git diff`（含未暂存与已暂存）均为空，无未追踪文件、无重命名、无删除项，改动全部来自 `git log`。以分支点 `818a9f1` 至 `e73fdd1`（2026-12-01）计共 10 条提交、23 个文件（新增 7 / 修改 16）；其中 `6dce03f`（2026-11-29）为上次文档同步点（已补目录树与更新日志索引），其后还有 4 条提交、8 个文件尚未纳入。逐条标注改动类型、路径、破坏性与配置/依赖影响；各模块详细正文与验证读数见 [`docs/changelog/code-wiki-history-zh.md`](docs/changelog/code-wiki-history-zh.md) 的 2026-11-29 与 2026-11-30 条目。
+
+### 模块 1：Rust 加速扩展（`rust/` + `src/_dlr_core.pyi`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 新增功能 | `rust/Cargo.toml`、`rust/Cargo.lock`、`rust/rust-toolchain.toml`、`rust/src/lib.rs` | 新增 PyO3 扩展 crate（`src._dlr_core`，abi3-py314 单产物覆盖 3.14/3.15，工具链钉 1.100.1），下沉六函数并复刻 urlsplit 3.14 子集 | 否（缺失时降级纯 Python，调用点零改动） | 是（仅 Rust crate 侧依赖 `unicode-normalization`，不进 `requirements.txt`；工具链新钉） |
+| 2 | 新增功能 | `src/_dlr_core.pyi` | 新增扩展模块类型存根，为派发头提供静态类型面 | 否 | 否 |
+| 3 | 修改内容 | `main.py`、`src/stream_select.py` | 两处派发头新增可选 `_dlr_core_mod`，扩展缺失时回退纯 Python 原体 | 否 | 否 |
+| 4 | 修改内容 | `main.py`、`src/stream_select.py` | 派发头 7 处 `cast(bool/str)` 收窄 `Any` 返回，消除 mypy `no-any-return` | 否 | 否 |
+
+### 模块 2：构建 / CI / 打包链（`pyproject.toml` + `.github/workflows/ci.yml` + `Dockerfile` + `build_exe.py`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 5 | 修改内容 | `pyproject.toml` | 构建后端由 `setuptools` 切至 `maturin`，`[tool.maturin]` 对账原发行面（包清单 / 顶层模块 / js 与 proto package-data） | 否（基线 wheel 清单零缺失） | 是（`[build-system]` `setuptools>=84.1.0` → `maturin>=1.9,<2`；原加固点转历史注） |
+| 6 | 新增功能 | `.github/workflows/ci.yml` | 新增 `rust-ext` job（强制编译扩展后跑差分与 `cargo test`，pytest 从非仓库根 CWD 执行避包遮蔽），纳入 ci-summary；build-verify 补 Rust 工具链 | 否 | 否 |
+| 7 | 修改内容 | `Dockerfile` | 构建段 rustup 引导 + pip wheel + `.so` 提取，运行段并入 `/app/src`（源码直跑形态扩展须落源码树内） | 否 | 否 |
+| 8 | 修改内容 | `build_exe.py` | `hidden_common` 显式收 `src._dlr_core`（try/except 条件导入同现有口径） | 否 | 否 |
+| 9 | 修改内容 | `.gitignore`、`.dockerignore` | 新增 `*.pyd` 与 `rust/target/` 忽略（本地 / 镜像构建产物） | 否 | 否 |
+
+### 模块 3：差分测试与覆盖率快照（`tests/test_differential_rust_core.py` + `coverage.json`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 新增功能 | `tests/test_differential_rust_core.py` | 新增 Rust/Python 双实现差分测试（1006 用例，共享 URL 语料含 urlsplit 角例），变异×2 验证防全 skip 假绿 | 否 | 否 |
+| 11 | 修改内容 | `tests/test_differential_rust_core.py` | 13 处补函数注解、扩展导入改 `Any` 中转置 `_HAVE_EXT`，满足 `disallow_untyped_defs` | 否 | 否 |
+| 12 | 修改内容 | `coverage.json` | 覆盖率快照刷新至 84.69%（67 模块全达标） | 否 | 否 |
+
+### 模块 4：GUI 控件（`src/gui_qt/widgets.py` + `tests/test_gui_qt_window.py`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 13 | 修改内容 | `src/gui_qt/widgets.py` | `ArrowComboBox` 焦点策略 `WheelFocus` → `StrongFocus`，新增 `wheelEvent`：未聚焦时滚轮交还外层滚动区，聚焦后保留原生切换 | 否（用户交互语义收紧，非 API/配置破坏） | 否 |
+| 14 | 新增功能 | `tests/test_gui_qt_window.py` | 新增真窗滚动区集成用例 `test_pref_combo_wheel_only_switches_after_focus`，四条判据锁「选中后才切换」 | 否 | 否 |
+
+### 模块 5：规格、归档卷与元数据（`docs/rust-acceleration/` + `docs/changelog/` + `AGENTS.md`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 15 | 新增功能 | `docs/rust-acceleration/spec-phase1-url-matching.md` | 新增 PyO3 热点迁移 Phase 1 行为契约规格（URL 匹配/归一化） | 否 | 否 |
+| 16 | 修改内容 | `docs/changelog/code-wiki-history-zh.md`、`docs/changelog/code-wiki-history-en.md` | 双语归档卷追加 2026-11-29（PyO3）与 2026-11-30（滚轮修复）逐字正文 | 否 | 否 |
+| 17 | 修改内容 | `AGENTS.md` | 「依赖管理」节切 maturin 表述，新增 Rust 扩展（PyO3）条目同源说明 | 否 | 是（文档层面同步构建依赖变更，非新增可配置项） |
+| 18 | 修改内容 | `CODE_WIKI.md`、`CODE_WIKI_EN.md` | `6dce03f` 双语目录树补 `rust/` 条目、更新日志索引补 v4.8.0 (2026-11-29) 条目（本次再补本按模块总览小节） | 否 | 否 |
 
 ## 更新日志
 

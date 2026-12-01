@@ -24,6 +24,7 @@ English&nbsp;&nbsp;|&nbsp;&nbsp;[**简体中文**](CODE_WIKI.md)
 - [Contributing Guide](#contributing-guide)
 - [Change Overview by Module (2026-10-17)](#change-overview-by-module-2026-10-17)
 - [Change Overview by Module (2026-10-29)](#change-overview-by-module-2026-10-29)
+- [Change Overview by Module (2026-12-01)](#change-overview-by-module-2026-12-01)
 - [Changelog](#changelog)
 
 ## Document Statistics and Index
@@ -1490,6 +1491,53 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 ## Change Overview by Module (2026-10-29)
 
 > This round added `.gitattributes` and normalized the line endings of 119 tracked text files from CRLF to LF; `src/javascript/*.js` stays byte-frozen via `-text`. AST/byte-level content is unchanged and no config key or dependency changed. The full file list, conflict-repair process and verification readings are in the 2026-10-29 entries of [`docs/changelog/code-wiki-history-en.md`](docs/changelog/code-wiki-history-en.md).
+
+## Change Overview by Module (2026-12-01)
+
+> This section aggregates the full change set of the current release cycle: `git status` / `git diff` (both unstaged and staged) are empty, with no untracked files, no renames and no removals — all changes come from `git log`. Measured from the branch point `818a9f1` to `e73fdd1` (2026-12-01), that is 10 commits and 23 files (7 added / 16 modified); `6dce03f` (2026-11-29) was the previous documentation sync point (it added the directory-tree and changelog index), leaving 4 commits and 8 files not yet covered. Each item records the change type, path, breaking-change status and config/dependency impact; the full per-module text and verification readings are in the 2026-11-29 and 2026-11-30 entries of [`docs/changelog/code-wiki-history-en.md`](docs/changelog/code-wiki-history-en.md).
+
+### Module 1: Rust Acceleration Extension (`rust/` + `src/_dlr_core.pyi`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 1 | New Feature | `rust/Cargo.toml`, `rust/Cargo.lock`, `rust/rust-toolchain.toml`, `rust/src/lib.rs` | Added a PyO3 extension crate (`src._dlr_core`, a single abi3-py314 artifact covering 3.14/3.15, toolchain pinned to 1.100.1), sinking six functions and reproducing the urlsplit 3.14 subset | No (falls back to pure Python when absent, call sites unchanged) | Yes (Rust-crate-only dependency `unicode-normalization`, not in `requirements.txt`; toolchain newly pinned) |
+| 2 | New Feature | `src/_dlr_core.pyi` | Added a type stub for the extension module, providing a static type surface for dispatch heads | No | No |
+| 3 | Modification | `main.py`, `src/stream_select.py` | Both dispatch heads gained an optional `_dlr_core_mod`, falling back to the pure-Python original when the extension is absent | No | No |
+| 4 | Modification | `main.py`, `src/stream_select.py` | Narrowed 7 `Any` returns at the dispatch heads with `cast(bool/str)` to eliminate mypy `no-any-return` | No | No |
+
+### Module 2: Build / CI / Packaging Chain (`pyproject.toml` + `.github/workflows/ci.yml` + `Dockerfile` + `build_exe.py`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 5 | Modification | `pyproject.toml` | Switched the build backend from `setuptools` to `maturin`; `[tool.maturin]` reconciles the original distribution surface (package list, top-level modules, js and proto package-data) | No (baseline wheel manifest has zero omissions) | Yes (`[build-system]` `setuptools>=84.1.0` → `maturin>=1.9,<2`; the former hardening note becomes historical) |
+| 6 | New Feature | `.github/workflows/ci.yml` | Added the `rust-ext` job (compiles the extension before running differential tests and `cargo test`, pytest from a non-repo-root CWD to avoid package shadowing), folded into ci-summary; build-verify gained the Rust toolchain | No | No |
+| 7 | Modification | `Dockerfile` | Build stage bootstraps rustup + pip wheel + `.so` extraction, runtime stage merges into `/app/src` (source-run layout requires the extension inside the source tree) | No | No |
+| 8 | Modification | `build_exe.py` | `hidden_common` explicitly collects `src._dlr_core` (conditional import in try/except, same as the existing convention) | No | No |
+| 9 | Modification | `.gitignore`, `.dockerignore` | Added `*.pyd` and `rust/target/` ignores (local / image build artifacts) | No | No |
+
+### Module 3: Differential Tests and Coverage Snapshot (`tests/test_differential_rust_core.py` + `coverage.json`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 10 | New Feature | `tests/test_differential_rust_core.py` | Added Rust/Python dual-implementation differential tests (1006 cases, shared URL corpus including urlsplit edge cases), mutation x2 verification prevents all-skip false green | No | No |
+| 11 | Modification | `tests/test_differential_rust_core.py` | Added 13 function annotations and switched the extension import to an `Any` intermediary with `_HAVE_EXT`, satisfying `disallow_untyped_defs` | No | No |
+| 12 | Modification | `coverage.json` | Coverage snapshot refreshed to 84.69% (all 67 modules meet thresholds) | No | No |
+
+### Module 4: GUI Widgets (`src/gui_qt/widgets.py` + `tests/test_gui_qt_window.py`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 13 | Modification | `src/gui_qt/widgets.py` | `ArrowComboBox` focus policy `WheelFocus` → `StrongFocus`, plus a new `wheelEvent`: unfocused wheel events are handed back to the outer scroll area, focused ones keep native switching | No (user-interaction semantics tightened, not an API/config break) | No |
+| 14 | New Feature | `tests/test_gui_qt_window.py` | Added a real-window scroll-area integration case `test_pref_combo_wheel_only_switches_after_focus` with four criteria locking "switch only after focus" | No | No |
+
+### Module 5: Specification, Archive Volumes and Metadata (`docs/rust-acceleration/` + `docs/changelog/` + `AGENTS.md`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 15 | New Feature | `docs/rust-acceleration/spec-phase1-url-matching.md` | Added the PyO3 hotspot-migration Phase 1 behavior-contract spec (URL matching / normalization) | No | No |
+| 16 | Modification | `docs/changelog/code-wiki-history-zh.md`, `docs/changelog/code-wiki-history-en.md` | Both archive volumes appended verbatim text for 2026-11-29 (PyO3) and 2026-11-30 (wheel fix) | No | No |
+| 17 | Modification | `AGENTS.md` | The "Dependencies" section switched to maturin wording and added the Rust extension (PyO3) entry as a same-source note | No | Yes (documentation-level sync of the build-dependency change, not a new configurable item) |
+| 18 | Modification | `CODE_WIKI.md`, `CODE_WIKI_EN.md` | `6dce03f` added the `rust/` entry to both directory trees and the v4.8.0 (2026-11-29) entry to the changelog index (this round adds the by-module overview section) | No | No |
 
 ## Changelog
 
