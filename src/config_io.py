@@ -405,6 +405,11 @@ def _redact_ini_secrets(text: str) -> str:
             )
         )
         return _redact_plain_lines(text)
+    # 解析成功但节数为 0：整份文件只有注释/空行时 configparser **不报错**，按节通道会输出空串，
+    # 备份因此落成 0 字节且全链路无告警（实测：主播全注释后的 URL_config.ini，恢复时 URL 列表
+    # 直接消失）。故与解析失败同口径改走逐行通道，保住行结构与「备份非空」这一基本契约。
+    if not parser.sections():
+        return _redact_plain_lines(text)
     out = io.StringIO()
     for section in parser.sections():
         _ = out.write(f"[{section}]\n")

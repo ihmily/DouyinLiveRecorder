@@ -6380,3 +6380,12 @@ black 全仓 134 文件全绿、isort 全绿、`check_annotations` 全通过、`
 - **回归锁**:`tests/test_gui_qt_window.py::test_pref_combo_wheel_only_switches_after_focus` 四条判据——未聚焦时索引不变 / 滚轮不抢焦点(锁 StrongFocus)/ 被忽略的事件让外层滚动区照常滚动 / 聚焦后仍可滚轮切换。变异验证:临时去掉闸门 → 首条判据转红,当场还原。
 - **门禁**:black / isort / mypy 全绿;GUI Qt 两个测试文件 65 passed。
 - **DoD #2**:纯 GUI 交互改动,不涉及录制链路/选源/ffmpeg 参数/平台解析,无真机录制增量项。
+
+## 2026-12-02 — 无节配置文件的备份不再落成 0 字节(`_redact_ini_secrets` 退回逐行通道)(v4.8.0 周期内)
+
+- **触发**:用户粘贴 `src.config_io:_redact_ini_secrets:401` 的 `MissingSectionHeaderError` 告警要求解读。该行本身是**正常回退**(URL_config.ini 无节头 → 逐行值形态脱敏、备份照常落盘),但同一分支上实测出真缺陷。
+- **根因(实测 2026-12-02,venv 3.15.2,stub 掉 main 的隔离调用)**:`ConfigParser.read_string` 对「全文件只有注释/空行」的无节文件**不报错**,`parser.sections()` 返回空列表 → 按节通道输出空串 → `backup_file` 原子写入 0 字节副本且全链路无告警。主播全注释暂停后 `backup_config/` 保留的 6 份 URL_config.ini 备份全部为空,从备份恢复即丢掉整份 URL 列表。读数:70B/2 行 → 产物 0B(修复前)/ 70B(修复后);带活动 URL 的形态修复前后均为逐行通道,不受影响。
+- **改动**:`src/config_io.py::_redact_ini_secrets` 在 `read_string` 成功后补 `if not parser.sections(): return _redact_plain_lines(text)` —— 与解析失败同口径走逐行通道,保住行结构与「备份非空」这一基本契约。
+- **回归锁**:`tests/test_config_io_update_file.py` 新增 2 条 —— `TestSecretRedaction::test_sectionless_comment_only_content_is_not_emptied`(函数级)、`TestBackupSecretHandling::test_sectionless_url_config_backup_is_not_empty`(backup_file 端到端断言副本非 0 字节)。变异验证:临时令新分支恒假 → 两条用例同时转红(`assert '' == '# https://...'` / `assert 'live.douyin.com/...' in ''`),当场还原。
+- **门禁**:`scripts/run_gates.py` 10/10 全绿;全量 pytest 5859 passed / 16 skipped / 8 failed(失败项全在 `tests/test_ci_retry_action.py`,本机无 WSL/bash,环境问题,与本次改动无关);覆盖率门禁复跑读数见当日工作日志。
+- **DoD #2**:不涉及录制链路/选源/ffmpeg 参数/平台解析,无真机录制增量项。

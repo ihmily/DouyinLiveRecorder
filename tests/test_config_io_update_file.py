@@ -273,6 +273,12 @@ class TestSecretRedaction:
         raw = "this is not an ini file [[[\n"
         assert config_io._redact_ini_secrets(raw) == raw
 
+    def test_sectionless_comment_only_content_is_not_emptied(self) -> None:
+        # 全注释的 URL_config.ini（主播全注释暂停时的真实形态）：configparser 读到 0 个节且
+        # **不报错**，旧实现按节通道输出空串 → 备份落成 0 字节、无任何告警，恢复即丢整份 URL 列表。
+        raw = "# https://live.kuaishou.com/u/xnai1225,主播: 甲\n# https://www.douyu.com/1,主播: 乙\n"
+        assert config_io._redact_ini_secrets(raw) == raw
+
     def test_missing_web_config_symbol_falls_back(self, monkeypatch: MonkeyPatch) -> None:
         import builtins
 
@@ -318,6 +324,20 @@ class TestBackupSecretHandling:
         text = copies[0].read_text(encoding="utf-8-sig")
         assert "top-secret" not in text
         assert "douyin_cookie = ***" in text
+
+    def test_sectionless_url_config_backup_is_not_empty(self, tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+        # 端到端钉「备份非空」：脱敏通道对无节文件（URL_config.ini 的常态）必须保住行结构，
+        # 0 字节副本比缺少脱敏更糟——用户从备份恢复时拿到的是一份空配置。
+        src = tmp_path / "URL_config.ini"
+        _write_text(src, "# https://live.douyin.com/1111111111,主播: 甲\n")
+        monkeypatch.delenv("DLR_BACKUP_KEEP_SECRETS", raising=False)
+        monkeypatch.setattr(main, "text_encoding", "utf-8-sig")
+        backup_dir = tmp_path / "backup"
+        assert config_io.backup_file(str(src), str(backup_dir)) is True
+        copies = list(backup_dir.iterdir())
+        assert len(copies) == 1
+        assert copies[0].stat().st_size > 0, "无节文件的备份不得是 0 字节"
+        assert "live.douyin.com/1111111111" in copies[0].read_text(encoding="utf-8-sig")
 
     def test_keep_secrets_flag_copies_verbatim(self, tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
         src = tmp_path / "config.ini"

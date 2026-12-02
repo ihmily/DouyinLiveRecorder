@@ -1643,6 +1643,8 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 >
 > **v4.7.0 概要（2026-11-01）**：① 发布链钉定动态化——node 槽以 GPG 验签官方 SHASUMS 为判据（`--pin-source adopt`），ffmpeg 三槽取构建当日官方清单值（advisory 经 `ADVISORY_ADOPT_ACK` 显式放行、linux 随最新月末标签解析直链），静态表退为回退基线，上游滚动不再打断发布；② 运行时钉定随 node v26.13.0 重钉（Node 26 转 LTS 首条 lts 漂移）；③ 发布构建修复——Linux GUI 冒烟补装 Qt 运行库（镜像 ci.yml 16 包 + libxcb-xkb1/util1 超集）、发布凭据校验收窄「同键位」比对根治 SEV-2213 误报、POSIX 优雅停止标记补置；④ 安全下限抬升——setuptools 构建下限 84.1.0（GHSA-xmj3-9gf7-h52w）、brotli 1.2.1（PYSEC-2026-4322）；⑤ CI Linux 三处平台敏感用例转平台无关。
 
+### v4.8.0 (2026-12-02) — 无节配置文件的备份不再落成 0 字节：`_redact_ini_secrets` 在「解析成功但节数为 0」时退回逐行通道，主播全注释后的 URL_config.ini 备份由 0B 恢复为原行结构（2 条回归锁 + 变异验证）
+
 ### v4.8.0 (2026-11-29) — PyO3 热点迁移 Phase 1：Rust 扩展 src._dlr_core（abi3-py314）+ maturin 构建后端；六函数下沉（URL 匹配/归一化），差分 1006 用例锁语义、变异×2 验证；CI rust-ext job、Docker Rust 构建段、PyInstaller 收扩展；基线全部不劣化（最高 8.52x）
 
 ### v4.8.0 (2026-11-16) — Skill description 超限修复：comment-refactor-at-scale description 压缩至 1024 字符限额内（1314 → 1000），Skill 恢复可用清单
