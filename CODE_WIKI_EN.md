@@ -61,7 +61,7 @@ The hand-maintained sources are the **5** root documents (`AGENTS.md` plus the C
 | File | Content |
 | --- | --- |
 | `code-wiki-history-zh.md` / `-en.md` | CODE_WIKI changelog history (including the current release window imported on 2026-10-31) |
-| `release-notes-history-zh.md` / `-en.md` | README release-note history (including v4.5.0 / v4.4.0 / v4.3.0 imported on 2026-10-31 and v4.6.0 imported on 2026-11-04) |
+| `release-notes-history-zh.md` / `-en.md` | README release-note history (including v4.5.0 / v4.4.0 / v4.3.0 imported on 2026-10-31, v4.6.0 on 2026-11-04, and v4.7.0 on 2026-12-03) |
 
 > Rotation rule: the root documents keep only the current release-window summary/index; detailed entries are moved verbatim into this directory. Archive volumes are append-only.
 

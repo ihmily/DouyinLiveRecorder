@@ -1,7 +1,7 @@
 # README Changelog Archive (English)
 
 > Moved out of the "Changelog" section of `README_EN.md` on 2026-09-28; entry bodies are verbatim. The root document keeps only the current release window plus a pointer here.
-> 19 historical release notes (2024-07-13 ~ 2026-09-15: the 17 exported on 2026-09-28 plus v4.2.0 / v4.1.0 rolled in on 2026-10-18); v4.5.0 / v4.4.0 / v4.3.0 (3 entries) were imported on 2026-10-31, for 22 entries in total.
+> 19 historical release notes (2024-07-13 ~ 2026-09-15: the 17 exported on 2026-09-28 plus v4.2.0 / v4.1.0 rolled in on 2026-10-18); v4.5.0 / v4.4.0 / v4.3.0 (3 entries) were imported on 2026-10-31, for 23 entries in total (v4.7.0 imported on 2026-12-03).
 > On restoration: an earlier doc-size pass had cut some sentences short at a trailing `…`. This volume restores them by **per-line prefix match** against the `.workbuddy/docold` baseline (2026-09-25): 113 lines restored, 0 left as-is for a missing match, 0 left as-is as ambiguous.
 > Deliberately NOT done: previously deleted bullets are not resurrected, and file inventories already externalized to `docs/agent-reference/changelog-file-inventories.md` are not re-inlined - wholesale restoration would undo those intentional edits.
 > The runtime never reads this archive and it is not part of the shipped artifact. Root document entry point: [README_EN.md](../../README_EN.md).
@@ -10,6 +10,7 @@
 
 | 版本条目 | 日期 |
 | --- | --- |
+| v4.7.0 (2026-11-01) — Release-path pinning fully dynamized, runtime pins re-pinned to node v26.13.0, release-build and credential-check fixes, security floor bumps (imported 2026-12-03) | 2026-11-01 |
 | v4.6.0 (2026-10-18 ~ 2026-10-31) — tkinter GUI stack removed entirely, unified ICO icon support, Web system tray moved to PySide6, five code-review rounds, line-ending pinning and metadata parity (imported 2026-11-04) | 2026-10-31 |
 | v4.5.0 (2026-10-02 ~ 2026-10-17) — GUI layer migrated to PySide6, mobile/short-link platforms, Linux arm64 and GHCR multi-arch images (imported 2026-10-31) | 2026-10-17 |
 | v4.4.0 (2026-09-29 ~ 2026-10-01) — Web panel FastAPI → Starlette migration, frontend and security fixes (imported 2026-10-31) | 2026-10-01 |
@@ -34,6 +35,35 @@
 | v4.0.0 (2024-07-13) | 2024-07-13 |
 
 ## Archived entries
+
+### Imported: v4.7.0 (moved verbatim from README_EN.md on 2026-12-03)
+
+> Scope: the v4.7.0 release entry from the README_EN.md "Changelog" (summary intro and the four section bodies); bodies are verbatim and unchanged, with the single adaptation of raising the relative link to the root document (`../../CODE_WIKI.md`, same practice as the v4.6.0 / v4.5.0 import).
+
+### v4.7.0 (2026-11-01) — Release-path pinning fully dynamized (node GPG-verified adopt / ffmpeg three-slot build-day official manifests and month-end tag resolution) / runtime pins re-pinned to node v26.13.0 / release-build Linux GUI smoke missing Qt runtime libs fixed / release credential-check false positive eradicated (SEV-2213) / setuptools build floor 84.1.0 and brotli floor 1.2.1 security bumps / CI Linux platform-sensitive tests made platform-agnostic and the POSIX graceful-stop flag added
+
+> This release (v4.7.0, 2026-11-01) is a "release-chain dynamization + release-time defect close-out" cycle: ① **release-path dynamic pinning** - the node slot takes the GPG-verified official SHASUMS as its criterion (`--pin-source adopt`), and the three ffmpeg slots take the build-day official manifest values (advisory slots explicitly acknowledged via `ADVISORY_ADOPT_ACK`, linux resolving the direct link alongside the newest month-end tag), so upstream LTS promotions / rolling updates no longer break releases and the static pin tables are demoted to the fallback baseline; ② **runtime pins re-pinned to upstream node v26.13.0** (Node 26's LTS promotion moved the first-lts pointer, mismatching SHA256 on all four platforms); ③ **release-build and credential-check fixes** - the Linux GUI smoke gains the Qt runtime libs, the release credential check narrows to "same key position" comparison eradicating the SEV-2213 false positive, and the missing POSIX graceful-stop flag is added; ④ **security floors raised** - setuptools build floor 84.1.0 (GHSA-xmj3-9gf7-h52w), brotli declared floor 1.2.1 (PYSEC-2026-4322); ⑤ **three CI Linux platform-sensitive tests made platform-agnostic**. No breaking changes (the runtime dependency list stays at 18 entries). Full root-cause analysis and verification are in [CODE_WIKI.md](../../CODE_WIKI.md).
+
+**🛠️ Release chain & build (dynamic pinning)**
+- **GPG-verified adopt for the node slot**: the trust classes are the crux - node's SHASUMS256.txt is a `signed` manifest (detached GPG signature plus the release key's 40-hex fingerprint `C82FA3AE…` pinned out-of-band, three channels agreeing), while gyan's `.sha256` and the GitHub digest are `advisory` and never adopted; both build steps of build-release.yml pass `--pin-source adopt` (the default mode stays off, local builds behave exactly as before). A live-path rehearsal exposed a latent defect in the dormant layer, fixed in the same batch: node's `.asc` is a cleartext signature with the plaintext embedded, so the original "two-file detached" verification form **would never have succeeded against the real upstream** - new `_PIN_SIG_CLEARTEXT` / `_PIN_SIG_DETACHED` form fields, with the clearsigned criterion value parsed from **the verified signed document itself** (with a value-binding regression lock).
+- **Dynamic criteria on the three ffmpeg slots**: windows (gyan rolling `.sha256`) and linux (BtbN's newest month-end autobuild tag resolution, digest and download URL produced as a set by the same response) adopt advisory manifests - an approved, explicit supply-chain trade-off (criteria freshness ⇄ giving up out-of-band authentication), expressed as per-slot `ADVISORY_ADOPT_ACK` markers with **no global switch**; the static direct-link table is demoted to the fallback baseline (linux fallback = the old month-end tag pair, the release proceeds with an explicit warning; the windows fallback stays fail-closed); `_fetch_online_pin`'s single fetch choke point gained a runtime https+host allowlist gate; 14 new regression-lock groups (including the three-slot posture lock - deleting the marker goes red).
+- **Runtime pins re-pinned to node v26.13.0**: `_download_nodejs` auto-selects the first `lts` entry of `dist/index.json`; Node 26's LTS promotion moved that pointer and node SHA256 mismatched on all four platforms; after an integrity check (the CI-reported hashes match the official SHASUMS256.txt byte-for-byte - pure version drift, not tampering), the five node slots were re-pinned to the official values.
+
+**🐛 Fixes**
+- **Release-build Linux GUI smoke died silently (zero output + exit code 1, identical shape on both platforms)**: build-release.yml's Linux install step installed only `ffmpeg xvfb`, missing the system client libraries required by PySide6's xcb platform plugin; it now mirrors ci.yml's 16 Qt runtime packages plus the runner-measured gaps `libxcb-xkb1` / `libxcb-util1` (installed as a superset; ci.yml untouched, surgical boundary).
+- **Systematic false positive in the release credential check (SEV-2213)**: the whole `[推送配置]` section sits in the whitelist with mostly generic toggle values (`true`/`1800`), and the "source value as a substring of the whole release file" criterion always hit the same literals legitimately kept in the sanitized template's non-sensitive sections; the check now flags only when the value at the **same (section, key) position** equals the source value, with the guarded set unchanged (fail-closed, no rollback) and two regression locks guarding against "fixing" the false positive into an exemption.
+- **Missing POSIX graceful-stop flag (product defect)**: the POSIX branch of `src/gui_qt/recorder.py` did not set `graceful_signal_sent` after sending SIGINT, so the log falsely claimed the "hard-kill path" and the method always returned `False`; one line added, the win32 branch and the rest untouched; verified locally via a `sys.platform` runtime patch (the graceful path went from always `False` to `True`).
+
+**📦 Dependency Changes**
+- **setuptools build floor 68.0 → 84.1.0**: the fix version of GHSA-xmj3-9gf7-h52w (a malicious wheel escaping the target directory via `Wheel.install_as_egg`); `[build-system]` raised and `uv lock --upgrade-package setuptools` re-resolved the lock pin 84.0.0 → 84.2.1. The vulnerable path is unreachable in this repo - a resolution-surface closure.
+- **brotli declared floor 1.2.0 → 1.2.1**: the CI deps-audit "floor recheck" caught the old floor itself inside the PYSEC-2026-4322 affected range (the fifth occurrence of this shape); requirements.txt and pyproject raised in lockstep - the venv already ships 1.2.1, so no resolution set changes.
+- **The runtime dependency list is untouched**: still 18 entries with the same package set, so the CI count assertion is unaffected.
+
+**🧪 Tests & Verification**
+- Per-batch final readings: `run_gates.py` **10/10 all green** across batches (built-in full pytest 4764–4766 passed / empty warnings summary); `check_coverage.py` all 67 modules meet thresholds; `basedpyright` 0 errors / 0 warnings / 0 notes; `check_runtime_pins.py --strict` rc=0; `tests/test_build_exe.py` 138–169 passed per batch.
+- Two live-path rehearsals of node adopt: pre-fix NODATA exposed the cleartext form defect; post-fix `GOODSIG`+`VALIDSIG` with the full fingerprint matching and the criterion agreeing with the static table (readings in `docs/agent-reference/measured-evidence.md`).
+- The three CI Linux platform-sensitive tests made platform-agnostic: the pin assertion takes the current `runtime_slot_key()` section, the tray frozen-roots test builds host-form fake paths, and the hard-kill trigger is split per platform (POSIX uses the "reap first, then signal" real race); the three files pass 231 cases in isolation.
+- Handed-back live / end-to-end items: re-running the four-platform release build (the Linux GUI smoke Qt-libs fix, the node v26.13.0 pin, the credential-check fix and the pin dynamization) is to be verified with the v4.7.0 release and handed back to the user; the Linux recording environment is recorded as `SKIP(no Linux real machine)`.
 
 ### Imported: v4.6.0 (moved verbatim from README_EN.md on 2026-11-04)
 

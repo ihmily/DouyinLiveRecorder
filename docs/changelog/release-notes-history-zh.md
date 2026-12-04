@@ -1,7 +1,7 @@
 # README 更新日志归档（简体中文卷）
 
 > 本卷由 `README.md` 的「更新日志」于 2026-09-28 整卷迁出，条目正文逐字保留；根文档只留当前发布周期条目 + 本卷指针。
-> 收录 19 条历史发布说明（2024-07-13 ~ 2026-09-15：2026-09-28 整卷迁出的 17 条 + 2026-10-18 续迁的 v4.2.0 / v4.1.0 两条）；2026-10-31 增补 v4.5.0 / v4.4.0 / v4.3.0 三条，本卷合计 22 条。
+> 收录 19 条历史发布说明（2024-07-13 ~ 2026-09-15：2026-09-28 整卷迁出的 17 条 + 2026-10-18 续迁的 v4.2.0 / v4.1.0 两条）；2026-10-31 增补 v4.5.0 / v4.4.0 / v4.3.0 三条，本卷合计 23 条（v4.7.0 于 2026-12-03 迁入）。
 > 回补口径：上一轮文档粗剪脚本把部分句子截成行尾 `…` 的半句，本卷按 `.workbuddy/docold`（2026-09-25 基线）对残句做**逐行前缀匹配**回补，共回补 120 行（唯一匹配失败 0 行、有歧义 0 行保持原样）。
 > 刻意**不做**的事：不复活历史上被有意删除的条目，不回填已外迁到 `docs/agent-reference/changelog-file-inventories.md` 的文件清单块——整块回填会撤销那些有意的整理，故只补残句。
 > 归档卷不参与镜像构建产物，运行时不读取；根文档入口：[README.md](../../README.md)。
@@ -10,6 +10,7 @@
 
 | 版本条目 | 日期 |
 | --- | --- |
+| v4.7.0 (2026-11-01) — 发布链钉定全面动态化、运行时钉定随 node v26.13.0 重钉、发布构建与凭据校验修复、安全下限抬升（2026-12-03 迁入） | 2026-11-01 |
 | v4.6.0 (2026-10-18 ~ 2026-10-31) — 彻底移除 tkinter 技术栈、统一 ICO 图标支持、Web 系统托盘迁 PySide6、五轮全仓审查整改、行尾钉定与元数据对账（2026-11-04 迁入） | 2026-10-31 |
 | v4.5.0 (2026-10-02 ~ 2026-10-17) — GUI 窗口层迁移 PySide6、移动端/短链平台接入、Linux arm64 与 GHCR 多架构镜像（2026-10-31 迁入） | 2026-10-17 |
 | v4.4.0 (2026-09-29 ~ 2026-10-01) — Web 面板 FastAPI → Starlette 迁移、Web 前端与安全整改（2026-10-31 迁入） | 2026-10-01 |
@@ -34,6 +35,35 @@
 | v4.0.0 (2024-07-13) | 2024-07-13 |
 
 ## 归档条目
+
+### 迁入：v4.7.0（2026-12-03 自 README.md 逐字迁入）
+
+> 迁入范围：`README.md`「更新日志」中的 v4.7.0 发布条目（概要引言与四节小节正文）；正文逐字保留，未改写——唯一适配：正文内指向根文档的相对链接按归档卷位置上浮为 `../../CODE_WIKI.md`（与 v4.6.0 / v4.5.0 迁入同做法）。
+
+### v4.7.0 (2026-11-01) — 发布链钉定全面动态化（node GPG 验签 adopt / ffmpeg 三槽当日官方清单与月末标签解析）/ 运行时钉定随 node v26.13.0 重钉 / 发布构建 Linux GUI 冒烟缺装 Qt 运行库修复 / 发布目录凭据校验误报根治（SEV-2213）/ setuptools 构建下限 84.1.0 与 brotli 下限 1.2.1 安全抬升 / CI Linux 平台敏感用例转平台无关与 POSIX 优雅停止标记补置
+
+> 本版本（v4.7.0，2026-11-01）是一次「发布链动态化 + 发布期缺陷收口」周期：① **发布路径钉定动态化**——node 槽以 GPG 验签通过的官方 SHASUMS 为判据（`--pin-source adopt`），ffmpeg 三槽改取构建当日官方清单值（advisory 槽经 `ADVISORY_ADOPT_ACK` 显式放行、linux 随最新月末标签解析直链），上游发新 LTS / 滚动更新不再打断发布，静态钉定表退为回退基线；② **运行时钉定随上游 node v26.13.0 重钉**（Node 26 转 LTS 令首条 lts 漂移，四平台 SHA256 同挂）；③ **发布构建与凭据校验修复**——Linux GUI 冒烟补装 Qt 运行库、发布目录凭据校验收窄到「同键位」比对根治 SEV-2213 误报、POSIX 优雅停止标记补置；④ **安全下限抬升**——setuptools 构建下限 84.1.0（GHSA-xmj3-9gf7-h52w）、brotli 声明下限 1.2.1（PYSEC-2026-4322）；⑤ **CI Linux 三处平台敏感用例转平台无关**。无破坏性变更（运行时依赖清单仍 18 条）。详细根因与验证见 [CODE_WIKI.md](../../CODE_WIKI.md)。
+
+**🛠️ 发布链与构建（钉定动态化）**
+- **node 槽位 GPG 验签 adopt**：信任分级是命门——node 的 SHASUMS256.txt 属 `signed` 档（分离 GPG 签名 + 发布钥匙 40 位指纹 `C82FA3AE…` 带外钉定，三通道同值），gyan `.sha256` 与 GitHub digest 属 `advisory` 档永不被采纳；build-release.yml 两个构建步加 `--pin-source adopt`（默认档仍 off，本地构建行为零变化）。真链路预演揪出休眠层潜伏缺陷并同批修复：node 的 `.asc` 是内嵌明文的 cleartext 签名，原「两文件 detached」验签形态对真实上游**从来不会成功**——新增 `_PIN_SIG_CLEARTEXT` / `_PIN_SIG_DETACHED` 形态字段，clearsigned 档判据值改从**验签通过的签名文档本体**解析（带取值绑定回归锁）。
+- **ffmpeg 三槽判据动态化**：windows（gyan 滚动 `.sha256`）与 linux（BtbN 最新月末 autobuild 标签解析，digest 与下载直链同一次响应成套产出）按 advisory 采纳——经批准的显式供应链取舍（判据新鲜度 ⇄ 放弃带外认证），以逐槽 `ADVISORY_ADOPT_ACK` 放行标记表达、**不做全局开关**；静态直链表退为回退基线（linux 回退 = 旧月末标签整对、发布继续但显式告警；windows 回退仍 fail-closed）；`_fetch_online_pin` 取数咽喉点新增 https+主机白名单运行时门；新增 14 组回归锁（含三槽姿态锁，删标记即红）。
+- **运行时钉定重钉 node v26.13.0**：`_download_nodejs` 按 `dist/index.json` 首条 lts 自动选版本，Node 26 转 LTS 令首条 lts 漂移，四平台 node SHA256 同挂红；完整性核验（CI 实测哈希与官方 SHASUMS256.txt 逐位一致，纯版本漂移非投毒）后 node × 5 段重钉官方值。
+
+**🐛 修复的问题**
+- **发布构建 Linux GUI 冒烟静默死（零输出 + 退出码 1，两平台同构）**：build-release.yml 的 Linux 安装步只装 `ffmpeg xvfb`，PySide6 xcb 平台插件缺系统客户端库；镜像 ci.yml 的 16 个 Qt 运行库包并补 runner 实测多出的 `libxcb-xkb1` / `libxcb-util1`（按超集装；ci.yml 未动，外科手术边界）。
+- **发布目录凭据校验系统性误报（SEV-2213）**：`[推送配置]` 整节在白名单内、值多为泛化开关（`true`/`1800`），「源值子串全文匹配」判据必然命中脱敏模板非敏感节合法保留的同名字面量；改「发布侧同 (节, 键) 位值 == 源值」才判漏脱敏，守卫集合零变化（fail-closed 不回退），正反两条回归锁防「把误报修成豁免」。
+- **POSIX 优雅停止标记缺失（产品缺陷）**：`src/gui_qt/recorder.py` 的 POSIX 分支发 SIGINT 成功后不置 `graceful_signal_sent`，日志谎报「硬杀路径」且方法返回值恒 `False`；补置一行，win32 分支与其余代码零改动；本机经 `sys.platform` 运行时补丁实测优雅路径由恒 `False` 转 `True`。
+
+**📦 依赖变更**
+- **setuptools 构建下限 68.0 → 84.1.0**：GHSA-xmj3-9gf7-h52w（恶意 wheel 经 `Wheel.install_as_egg` 路径逃逸）修复版；`[build-system]` 抬下限 + `uv.lock --upgrade-package setuptools` 重算锁面 84.0.0 → 84.2.1。本仓利用路径不可达，属解析面收口。
+- **brotli 声明下限 1.2.0 → 1.2.1**：CI deps-audit「下限复核」抓出旧下限自身落在 PYSEC-2026-4322 受影响段（该形态第五次出现）；requirements.txt 与 pyproject 同批抬升，venv 已装 1.2.1、抬下限不改解析集合。
+- **运行时依赖清单零改动**：仍 18 条、包名集合不变，CI 条数断言不受影响。
+
+**🧪 测试与验证**
+- 各批次终态实测：`run_gates.py` 多批 **10/10 全绿**（内置全量 pytest 4764–4766 passed / warnings summary 为空）；`check_coverage.py` 67 模块全达标；`basedpyright` 0 errors / 0 warnings / 0 notes；`check_runtime_pins.py --strict` rc=0；`tests/test_build_exe.py` 各批 138–169 passed。
+- node adopt 真链路预演两轮：修复前 NODATA 暴露 cleartext 形态缺陷，修复后 `GOODSIG`+`VALIDSIG` 完整指纹吻合且判据与静态表一致（读数记 `docs/agent-reference/measured-evidence.md`）。
+- CI Linux 三处平台敏感用例转平台无关：钉定断言改取 `runtime_slot_key()` 当前段、托盘冻结根目录用例改按宿主形态构造假路径、硬杀触发按平台分工（POSIX 用「先收尸再发」真实竞态）；三文件隔离跑 231 passed。
+- 真机 / 端到端交回项：四平台发布构建重跑（Linux GUI 冒烟 Qt 库修复、node v26.13.0 钉定、凭据校验修复、钉定动态化）随 v4.7.0 发布验证，交回用户；Linux 录制环境真机记录 `SKIP(无 Linux 真机)`。
 
 ### 迁入：v4.6.0（2026-11-03 自 README.md 逐字迁入）
 
