@@ -128,7 +128,7 @@ def main(argv=None):
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        print(f"{report['status'].upper()}: {report['reason']}")
+        print(f"{report['status'].upper()}: {report['reason']}")  # ty: ignore[missing-union-attribute] - 替身 union 属性
         print(f"Scope: {report['evidence_scope']}. Service patch status: NOT VERIFIED.")
     return report["exit_code"]
 

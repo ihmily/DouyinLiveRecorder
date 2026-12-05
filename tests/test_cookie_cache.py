@@ -29,8 +29,22 @@ from loguru import logger
 
 import src.cookie_cache as cc
 import src.room as room_module
-from src.cookie_cache import DEFAULT_TTL, _make_key, clear, fetch_cookies, get_cached, get_cookie_str, invalidate
-from src.room import HEADERS, _get_cached_unique_id, _merge_cookie_pair, _merge_default_headers, _set_cached_unique_id
+from src.cookie_cache import (
+    DEFAULT_TTL,
+    _make_key,
+    clear,
+    fetch_cookies,
+    get_cached,
+    get_cookie_str,
+    invalidate,
+)
+from src.room import (
+    HEADERS,
+    _get_cached_unique_id,
+    _merge_cookie_pair,
+    _merge_default_headers,
+    _set_cached_unique_id,
+)
 
 # 真实形态的失败异常文本：查询串挂 token、代理地址挂 user:pass，两类都在 utils.mask_credentials 覆盖内（写用例前逐条实测）。
 # 断言口径是「密钥字符串确实从日志里消失」而非「调用过 mask_credentials」——后者在删掉生产那次调用后照样全绿（AGENTS 关键约定 #11）。
@@ -855,23 +869,23 @@ def test_ttwid_write_back_goes_through_the_pair_merger() -> None:
         f"Cookie 位被赋成非 helper 调用的形态（第 {getattr(value, 'lineno', 0)} 行）："
         f"整串覆盖会抹掉用户填的登录态 Cookie（M-43）"
     )
-    assert (
-        isinstance(value.func, ast.Name) and value.func.id == "_merge_cookie_pair"
-    ), "Cookie 位必须经 _merge_cookie_pair 只替换 ttwid 这一对（M-43 接线点）"
+    assert isinstance(value.func, ast.Name) and value.func.id == "_merge_cookie_pair", (
+        "Cookie 位必须经 _merge_cookie_pair 只替换 ttwid 这一对（M-43 接线点）"
+    )
     assert len(value.args) == 2, "_merge_cookie_pair 需要「原 Cookie 串 + 新键值对」两个实参"
 
 
 def test_default_header_merge_is_applied_at_both_readers() -> None:
     for name in ("get_sec_user_id", "get_unique_id"):
-        assert "_merge_default_headers" in _called_names(
-            _room_func(name)
-        ), f"{name}() 不再调用 _merge_default_headers：M-43 退回到「任一默认头存在就不补另一个」"
+        assert "_merge_default_headers" in _called_names(_room_func(name)), (
+            f"{name}() 不再调用 _merge_default_headers：M-43 退回到「任一默认头存在就不补另一个」"
+        )
 
 
 def test_unique_id_headers_are_copied_before_writing_cookie() -> None:
     # HEADERS 是模块级共享字典（多线程），写入 Cookie 前必须 dict() 复制一份，
     # 否则一次自动取 ttwid 会把凭据永久写进全局默认头。
     fn = _room_func("get_unique_id")
-    assert "_merge_default_headers" in _called_names(fn) and "dict" in _called_names(
-        fn
-    ), "get_unique_id() 缺少对合并结果的 dict() 复制：会污染模块级 HEADERS（M-43 附带防线）"
+    assert "_merge_default_headers" in _called_names(fn) and "dict" in _called_names(fn), (
+        "get_unique_id() 缺少对合并结果的 dict() 复制：会污染模块级 HEADERS（M-43 附带防线）"
+    )

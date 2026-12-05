@@ -69,9 +69,18 @@ from .cookie_cache import invalidate_generic as _cache_invalidate_generic
 from .cookie_cache import singleflight as _cache_singleflight
 from .logger import logger, script_path
 from .proxy import resolve_environment_proxy
-from .room import UnsupportedUrlError, get_sec_user_id, get_unique_id, is_user_homepage_url
+from .room import (
+    UnsupportedUrlError,
+    get_sec_user_id,
+    get_unique_id,
+    is_user_homepage_url,
+)
 from .ttwid import get_ttwid as _shared_get_ttwid
-from .utils import generate_random_string, trace_error_decorator, trace_error_decorator_or_none
+from .utils import (
+    generate_random_string,
+    trace_error_decorator,
+    trace_error_decorator_or_none,
+)
 
 OptionalStr = str | None
 OptionalDict = dict[str, str] | None
@@ -2838,7 +2847,7 @@ async def get_bigo_stream_url(
             anchor_name = match_anchor_name.group(1)
         else:
             match_anchor_name = re.search(
-                '<meta data-n-head="ssr" data-hid="og:title" property="og:title" ' 'content="(.*?) - BIGO LIVE">',
+                '<meta data-n-head="ssr" data-hid="og:title" property="og:title" content="(.*?) - BIGO LIVE">',
                 html_str,
                 re.DOTALL,
             )
@@ -3305,7 +3314,7 @@ async def get_sooplive_stream_data(
                 return await fetch_data(new_cookie, result)
             raise RuntimeError("sooplive login failed, please check if the account and password are correct")
         elif soop_code == -6001:
-            logger.error("error message：Please check if the input sooplive live room address " "is correct.")
+            logger.error("error message：Please check if the input sooplive live room address is correct.")
             return result
     # result==1 且已有 anchor_name：公开可观看的直播间。hls_authentication_key 即 CDN 的 aid 票据，
     # 必须作为 ?aid= 拼到 m3u8 地址后，缺失该票据 CDN 会直接 403（同样的票据也用于登录态的 AID）。
@@ -3639,7 +3648,8 @@ async def get_winktv_stream_data(
     # get_winktv_bj_info 是 _or_none 装饰（风控/HTML 拦截页时返回 None），必须显式判空后再
     # 解包：直接解包 None 会抛 TypeError 并被本函数装饰器二次吞掉，anchor_name 永不回传。
     bj_info = await get_winktv_bj_info(url=url, proxy_addr=proxy_addr, cookies=cookies)
-    if not bj_info:
+    # _or_none 失败时返回 None；ty 因装饰器签名丢失 Optional 误判恒真，守卫必须保留
+    if not bj_info:  # ty: ignore[redundant-condition]
         return {"anchor_name": "", "is_live": False}
     anchor_name, live_status = bj_info
     result: dict[str, object] = {"anchor_name": anchor_name, "is_live": live_status}
@@ -4229,7 +4239,8 @@ async def get_popkontv_stream_url(
 
     # 装饰失败返回 None：显式判空后再解包，避免拿到 dict 触发 ValueError
     popkon_data = await get_popkontv_stream_data(url, proxy_addr=proxy_addr, code=partner_code, username=username)
-    if not popkon_data:
+    # _or_none 失败时返回 None；ty 因装饰器签名丢失 Optional 误判恒真，守卫必须保留
+    if not popkon_data:  # ty: ignore[redundant-condition]
         return {"anchor_name": "", "is_live": False}
     anchor_name, room_info = popkon_data
     result: dict[str, object] = {"anchor_name": anchor_name, "is_live": False}
@@ -4277,8 +4288,7 @@ async def get_popkontv_stream_url(
         # 触发登录刷新（新 token 长度必须 640），登录后复用新 partnerCode 重试。
         if "HTTP Error 400" in json_str or 'statusCd":"E5000' in json_str:
             logger.error(
-                "Failed to retrieve popkontv live stream [token does not exist or has expired]: Please log in to "
-                "watch."
+                "Failed to retrieve popkontv live stream [token does not exist or has expired]: Please log in to watch."
             )
             logger.warning(
                 "Attempting to log in to the popkontv live streaming platform, please ensure your account "
@@ -4294,7 +4304,8 @@ async def get_popkontv_stream_url(
             login_result = await login_popkontv(
                 username=username, password=password, proxy_addr=proxy_addr, code=current_partner_code
             )
-            if not login_result:
+            # _or_none 失败时返回 None；ty 因装饰器签名丢失 Optional 误判恒真，守卫必须保留
+            if not login_result:  # ty: ignore[redundant-condition]
                 raise RuntimeError("popkontv login failed, please check if the account and password are correct")
             new_access_token, new_partner_code = login_result
             # 新 token 长度固定 640 字节是登录接口的真实返回特征，偏离即说明登录未真正成功。
@@ -5483,7 +5494,8 @@ async def get_acfun_stream_data(
         result["is_live"] = True
         # 装饰失败返回 None：显式判空后再解包
         _sign_params = await get_acfun_sign_params(proxy_addr=proxy_addr, cookies=cookies)
-        if not _sign_params:
+        # _or_none 失败时返回 None；ty 因装饰器签名丢失 Optional 误判恒真，守卫必须保留
+        if not _sign_params:  # ty: ignore[redundant-condition]
             logger.warning("Acfun 游客签名参数获取失败，跳过本轮取流（visitor/login 未拿到三件套）")
             result["is_live"] = False
             return result
@@ -6555,7 +6567,7 @@ async def get_taobao_stream_url(
             # 两轮都签不上且静默未开播。统一走 _cookie_str_to_dict 提取。
             _m_h5_tk = _cookie_str_to_dict(cookie_str).get("_m_h5_tk", "")
             if _m_h5_tk:
-                pre_sign_str = f'{_m_h5_tk.split("_")[0]}&{t13}&{app_key}&' + params["data"]
+                pre_sign_str = f"{_m_h5_tk.split('_')[0]}&{t13}&{app_key}&" + params["data"]
                 sign = hashlib.md5(pre_sign_str.encode("utf-8")).hexdigest()
                 params["sign"] = sign
         api = f"https://h5api.m.taobao.com/h5/mtop.mediaplatform.live.livedetail/4.0/?{urllib.parse.urlencode(params)}"

@@ -152,7 +152,7 @@ def test_on_message_does_not_block_event_loop(tmp_path: Path) -> None:
         cast(Any, SrtWriter.write)(srt, user, msg, now=now)
 
     # mypy 报 assignment（写实例属性）、basedpyright 报 method-assign，两种码都要压制
-    srt.write = slow_write  # type: ignore[assignment, method-assign]
+    srt.write = slow_write  # type: ignore[assignment, method-assign]  # ty: ignore[invalid-assignment] - 测试替身赋值
     t0 = time.monotonic()
     for i in range(10):
         collector._on_message(DanmakuMessage(type=DanmakuMessageType.CHAT, user_name=f"u{i}", message=f"m{i}"))

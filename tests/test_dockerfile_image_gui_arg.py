@@ -99,8 +99,7 @@ def test_gui_arg_order_predicate_really_bites() -> None:
     )
     assert _gui_arg_order_violations(good) == [], "自检误伤：合法形态被判违规"
     late = (
-        "FROM a\nRUN echo $INSTALL_GUI\nARG INSTALL_GUI=false\n"
-        "FROM b\nARG INSTALL_GUI=false\nRUN echo $INSTALL_GUI\n"
+        "FROM a\nRUN echo $INSTALL_GUI\nARG INSTALL_GUI=false\nFROM b\nARG INSTALL_GUI=false\nRUN echo $INSTALL_GUI\n"
     )
     assert _gui_arg_order_violations(late), "自检漏抓：ARG 声明晚于使用点必须违规"
     missing = "FROM a\nRUN echo $INSTALL_GUI\nFROM b\nRUN echo $INSTALL_GUI\n"
@@ -149,9 +148,9 @@ def test_compose_gui_service_opts_in_with_its_own_tag() -> None:
     gui = services["gui"]
     gui_args = cast(dict[str, Any], (gui.get("build") or {}).get("args") or {})
     assert str(gui_args.get("INSTALL_GUI")) == "true", "gui 服务必须显式传 INSTALL_GUI=true，否则容器里没有窗口层"
-    assert (
-        str(gui.get("image", "")) != base_image
-    ), "gui 服务与 recorder 共用同一 image 名时，后构建的一方会覆盖另一方正在用的 tag（不同 build 配置必须不同 tag）"
+    assert str(gui.get("image", "")) != base_image, (
+        "gui 服务与 recorder 共用同一 image 名时，后构建的一方会覆盖另一方正在用的 tag（不同 build 配置必须不同 tag）"
+    )
 
 
 def test_published_image_workflow_stays_slim() -> None:

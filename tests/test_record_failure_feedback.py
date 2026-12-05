@@ -436,9 +436,9 @@ def test_get_status_snapshots_error_fields_under_the_writer_lock(
         f"累计错误数取自锁外旧值（{status['error_count']}）：与写侧 record_error 不构成互斥，"
         f"可能读到 += 中途的旧值（M-39）"
     )
-    assert status["recent_errors"] == sum(
-        _IN_LOCK_WINDOW
-    ), f"窗口错误数取自锁外旧值（{status['recent_errors']}）：两个口径来自不同时刻（M-39）"
+    assert status["recent_errors"] == sum(_IN_LOCK_WINDOW), (
+        f"窗口错误数取自锁外旧值（{status['recent_errors']}）：两个口径来自不同时刻（M-39）"
+    )
     # 单次持锁：两次持锁即使各自正确，也不保证两个值来自同一时刻（中间一次 record_error 即可造出
     # 「累计已更新、窗口仍是旧三格」的不自洽快照）。
     assert lock.acquisitions == 1, f"错误字段被分次持锁采样（{lock.acquisitions} 次），快照不自洽（M-39）"

@@ -53,9 +53,7 @@
    | macOS（Apple Silicon） | `DouyinLiveRecorder-v<版本>-macos-arm64-lite.zip` / `-full.zip` |
 
    > Linux arm64 的架构段写作 **`aarch64`**——那是 `platform.machine().lower()` 在该架构上的实际取值，
-   > **不是** `arm64`；该包由四平台发布矩阵（`windows` / `linux` / `linux-arm64` / `macos`）产出。
-   > Linux 上 lite 包的自动获取顺序是 `yum` → `apt` → 官方月末构建直下（后者按 GitHub 公布的
-   > asset digest 校验，需 `api.github.com` 可达；全链路都失败时才会提示手动安装）。
+   > Linux 上 lite 包的自动获取顺序是 `yum` → `apt` → 官方月末构建直下（后者按 GitHub 公布的 asset digest 校验，需 `api.github.com` 可达；全链路都失败时才会提示手动安装）。
 2. 解压后，在 `config` 文件夹内的 `URL_config.ini` 中添加直播间地址
 3. 运行 `DouyinLiveRecorder.exe` 开始录制
 
@@ -765,11 +763,12 @@ pip install .[dev]
 ### 代码规范
 
 ```bash
-# 格式化代码（line-length = 120）
-black .
+# 格式化代码 + 导入排序 + 确定性 lint（line-length = 120；配置见 pyproject.toml [tool.ruff]）
+python -m ruff format .
+python -m ruff check --select E9,F821,F811,I .
 
-# 排序导入
-isort .
+# 类型检查（本地补充；逐行 # ty: ignore[规则] - 理由 抑制）
+ty check
 
 # 类型检查（CI 以 mypy 为准；不带路径，范围由 pyproject.toml [tool.mypy].files 定义）
 mypy
@@ -785,7 +784,7 @@ pytest
 
 > **注释规范**：模块/函数说明统一使用 `#` 行注释，不使用三引号 `"""` 文档字符串；功能性多行字符串字面量（模板/SQL）改用单引号 + 换行拼接而非 `"""`。
 
-> **五工具质量门禁**：本项目以 `mypy`（src + tests）/ `basedpyright`（本地补充）/ `pytest`（0 warnings）/ `black --check` / `isort --check-only` 联合作为质量门禁，CI 全绿为合入前提。通过数与覆盖率以最近一次门禁输出为准。
+> **五工具质量门禁**：本项目以 `mypy`（src + tests）/ `basedpyright`（本地补充）/ `pytest`（0 warnings）/ `ruff format --check` + `ruff check` / `ty check` 联合作为质量门禁，CI 全绿为合入前提。通过数与覆盖率以最近一次门禁输出为准。
 
 > **测试说明**：`tests/test_web_api.py` 的符号链接相关用例（`TestListFiles::test_broken_symlink_skipped` / `test_symlink_outside_skipped`）在无法创建真实符号链接的环境（未开启开发者模式的 Windows、部分沙箱）会自动 `pytest.skip`，属正常现象，不代表代码缺陷。
 
@@ -937,8 +936,6 @@ brew install node
 
 ### v4.7.0 (2026-11-01) — 发布链钉定全面动态化（node GPG 验签 adopt / ffmpeg 三槽当日官方清单与月末标签解析）/ 运行时钉定随 node v26.13.0 重钉 / 发布构建 Linux GUI 冒烟缺装 Qt 运行库修复 / 发布目录凭据校验误报根治（SEV-2213）/ setuptools 构建下限 84.1.0 与 brotli 下限 1.2.1 安全抬升 / CI Linux 平台敏感用例转平台无关与 POSIX 优雅停止标记补置
 
-> 本版本（v4.7.0，2026-11-01）是一次「发布链动态化 + 发布期缺陷收口」周期：① **发布路径钉定动态化**——node 槽以 GPG 验签通过的官方 SHASUMS 为判据（`--pin-source adopt`），ffmpeg 三槽改取构建当日官方清单值（advisory 槽经 `ADVISORY_ADOPT_ACK` 显式放行、linux 随最新月末标签解析直链），上游发新 LTS / 滚动更新不再打断发布，静态钉定表退为回退基线；② **运行时钉定随上游 node v26.13.0 重钉**（Node 26 转 LTS 令首条 lts 漂移，四平台 SHA256 同挂）；③ **发布构建与凭据校验修复**——Linux GUI 冒烟补装 Qt 运行库、发布目录凭据校验收窄到「同键位」比对根治 SEV-2213 误报、POSIX 优雅停止标记补置；④ **安全下限抬升**——setuptools 构建下限 84.1.0（GHSA-xmj3-9gf7-h52w）、brotli 声明下限 1.2.1（PYSEC-2026-4322）；⑤ **CI Linux 三处平台敏感用例转平台无关**。无破坏性变更（运行时依赖清单仍 18 条）。详细根因与验证见 [CODE_WIKI.md](CODE_WIKI.md)。
-
 > 完整条目（发布链与构建 / 修复的问题 / 依赖变更 / 测试与验证四节正文）已逐字迁入 [归档卷](docs/changelog/release-notes-history-zh.md)（迁入：v4.7.0）。
 
 ### v4.6.0 (2026-10-18 ~ 2026-10-31) — 彻底移除 tkinter 技术栈（PySide6 成为唯一窗口实现）/ 统一 ICO 图标支持（GUI 托盘 / Web 托盘与页面 / 打包产物）/ Web 系统托盘迁 PySide6 与 GUI 日志自适应折行 / 五轮全仓代码审查整改（SSRF 逐跳复检、危险配置键、出站读取上限）/ 行尾钉定与回归锁测试去日期化 / 元数据对账与 CI 工具抬版 / 全仓注释级精简
@@ -960,7 +957,7 @@ brew install node
 ### 更早的更新日志（已归档）
 
 历史发布说明已逐字迁出至 [release-notes-history-zh.md](docs/changelog/release-notes-history-zh.md)：v4.0.0 ~ v4.0.9.4（17 条）于 2026-09-28 迁出，v4.2.0 / v4.1.0（2 条）于 2026-10-18 续迁，v4.5.0 / v4.4.0 / v4.3.0（3 条）于 2026-10-31 续迁，v4.6.0（1 条）于 2026-11-04 续迁；该卷按 `.workbuddy/docold` 基线回补了上一轮粗剪留下的行尾 `…` / 句中截断（口径见其卷首）。
-根文档只保留当前版本 v4.7.0 的概要与索引指针；v4.7.0 五小节正文于 2026-12-03 续迁；完整历史见归档卷。
+根文档只保留最近发布版本 v4.7.0 的概要与索引指针；v4.7.0 四节正文于 2026-12-03 续迁；完整历史见归档卷。
 
 ## 💬 有问题或者需求可以向我提 Issue，欢迎 Star 与 Fork
 

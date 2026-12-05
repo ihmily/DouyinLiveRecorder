@@ -29,7 +29,7 @@ import pytest
 import src.node_install as node_install
 
 ZIP_A = b"fake-node-build-A"
-PAGE_HTML_OK = "<html>download https://npmmirror.com/mirrors/node/v22.11.0/" "node-v22.11.0-x64.msi</html>"
+PAGE_HTML_OK = "<html>download https://npmmirror.com/mirrors/node/v22.11.0/node-v22.11.0-x64.msi</html>"
 NODE_ZIP_BASE = "node-v22.11.0-win-x64"
 
 
@@ -1135,7 +1135,7 @@ class TestNodeBinaryResolution:
     @staticmethod
     def _absolute_which(monkeypatch: pytest.MonkeyPatch, resolved: str | None) -> None:
         shim = types.SimpleNamespace(**vars(shutil))
-        shim.which = lambda name, *args, **kwargs: (resolved if name == "node" else None)
+        shim.which = lambda name, *args, **kwargs: resolved if name == "node" else None
         monkeypatch.setattr(node_install, "shutil", shim)
 
     def test_rename_branch_invokes_the_resolved_absolute_path(
@@ -1200,8 +1200,8 @@ class TestNodeBinaryResolution:
             for cmd in run_cmds:
                 assert isinstance(cmd, ast.List) and len(cmd.elts) == 2
                 head = cmd.elts[0]
-                assert (
-                    isinstance(head, ast.Name) and head.id == "_node_bin"
-                ), f"{func_name}: node 调用实参不是 which 解析结果（裸名字面量 = M-29 回归形态）"
+                assert isinstance(head, ast.Name) and head.id == "_node_bin", (
+                    f"{func_name}: node 调用实参不是 which 解析结果（裸名字面量 = M-29 回归形态）"
+                )
         win_src = inspect.getsource(node_install.install_nodejs_windows)
         assert win_src.count('_node_bin = shutil.which("node") or "node"') == 2

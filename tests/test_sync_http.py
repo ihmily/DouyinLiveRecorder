@@ -13,7 +13,7 @@ import threading
 import types
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from io import BytesIO
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
@@ -21,7 +21,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from src.sync_http import _get_insecure_opener, _get_opener, _opener_secure, _resolve_ssl_verify, session, sync_req
+from src.sync_http import (
+    _get_insecure_opener,
+    _get_opener,
+    _opener_secure,
+    _resolve_ssl_verify,
+    session,
+    sync_req,
+)
 
 
 def _opener_https_context(opener: urllib.request.OpenerDirector) -> ssl.SSLContext:
@@ -530,7 +537,7 @@ class _RedirectServer:
 
 
 @contextlib.contextmanager
-def _running_redirect(location: str) -> Iterator[tuple[str, _RedirectServer]]:
+def _running_redirect(location: str) -> Generator[tuple[str, _RedirectServer], None, None]:
     # 产出 (入口地址, 服务器状态)；location 里的 {port} 占位符按实际端口展开。
     state = _RedirectServer(location)
 
@@ -750,9 +757,9 @@ class TestSyncReqRedirectHopGate:
         # 结构锁：两支预构建 opener 挂的必须是守卫子类，裸 HTTPRedirectHandler 不得回归。
         for opener in (_opener_secure, _get_insecure_opener()):
             handlers = cast("list[object]", getattr(opener, "handlers"))
-            assert not any(
-                type(h) is urllib.request.HTTPRedirectHandler for h in handlers
-            ), "opener 上仍挂着裸 HTTPRedirectHandler（逐跳闸门被摘掉）"
+            assert not any(type(h) is urllib.request.HTTPRedirectHandler for h in handlers), (
+                "opener 上仍挂着裸 HTTPRedirectHandler（逐跳闸门被摘掉）"
+            )
             assert any(type(h).__name__ == "_HopGuardRedirectHandler" for h in handlers)
 
 

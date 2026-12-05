@@ -5,7 +5,7 @@
 
 ---
 
-3. **导入排序**: isort `black` profile，`known_first_party = ["src", "i18n"]`。
+3. **导入排序**: Ruff lint 规则 `I`（导入序），配置见 `pyproject.toml [tool.ruff]`。
 4. **运行时资源**: `config/`/`ffmpeg/`/`node/` 与 exe 同级，不进入 `_internal/`。
 5. **JS 签名脚本**: 位于 `src/javascript/`，通过 `__file__` 定位，打包收入 `_internal/`。
 6. **编码与注释风格**: 源文件 UTF-8、注释中文；注释统一 `#`（见「注释约定」），禁止 docstring（多行字符串字面量如 `SPEC_TEMPLATE` 合法保留）。

@@ -484,9 +484,9 @@ class TestLoginRateLimit:
         assert resp.status_code == 200, resp.text
         with wa._FAILED_LOGINS_LOCK:
             assert [e for e in wa._GLOBAL_LOGIN_FAILURES if e[1] == "testclient"] == [], "本来源份额未回收"
-            assert (
-                len([e for e in wa._GLOBAL_LOGIN_FAILURES if e[1] == "203.0.113.7"]) == 5
-            ), "他人份额被连带清空（全清退化）"
+            assert len([e for e in wa._GLOBAL_LOGIN_FAILURES if e[1] == "203.0.113.7"]) == 5, (
+                "他人份额被连带清空（全清退化）"
+            )
 
 
 class TestRoomWriteParity:
@@ -727,9 +727,9 @@ class TestRoomEndpoints:
         )
         assert resp.status_code == 200, resp.text
         text = app_env.url_cfg.read_text(encoding="utf-8-sig")
-        assert (
-            text == "https://live.douyin.com/old\nhttps://live.douyin.com/new\n"
-        ), f"探测失败时未按保守形态补换行: {text!r}"
+        assert text == "https://live.douyin.com/old\nhttps://live.douyin.com/new\n", (
+            f"探测失败时未按保守形态补换行: {text!r}"
+        )
 
     def test_add_room_concurrent_no_duplicates(self, app_env: types.SimpleNamespace) -> None:
         # TOCTOU 回归（C10）：并发 POST 同一 URL，仅一条成功，其余 409
@@ -1753,9 +1753,9 @@ class TestOriginSameHostAndPort:
             )
             for origin in ("http://localhost:8000", "http://127.0.0.1:8000"):
                 resp = client.put("/api/rooms/qualities", json={"options": ["超清"]}, headers={"Origin": origin})
-                assert (
-                    resp.status_code == 401
-                ), f"{origin} 未过 Origin 关（期望 401 实得 {resp.status_code}）: {resp.text}"
+                assert resp.status_code == 401, (
+                    f"{origin} 未过 Origin 关（期望 401 实得 {resp.status_code}）: {resp.text}"
+                )
         finally:
             client.close()
 
@@ -2287,9 +2287,9 @@ class TestDeleteRoomReportsTruth:
         resp = app_env.client.delete(f"/api/rooms?url={url}", headers={"Authorization": f"Bearer {token}"})
         still_present = any(r["url"] == url for r in _parse_rooms(app_env))
         # 核心不变量：端点回报的成功必须与文件实际内容一致（既不虚报，也不因保守而漏报）
-        assert (resp.status_code == 200) is (
-            not still_present
-        ), f"status={resp.status_code} still_present={still_present}"
+        assert (resp.status_code == 200) is (not still_present), (
+            f"status={resp.status_code} still_present={still_present}"
+        )
         # 跨文件契约：config_io.delete_line 已改为「两侧剥行尾后比较 + 返回 bool」，
         # 故 CRLF 文件上的删除必须真的生效。本断言同时锁住那半边——它退回到 no-op 时这里变红。
         assert resp.status_code == 200, f"CRLF 文件上删除仍被静默吞掉: {resp.text}"
@@ -2566,9 +2566,9 @@ class TestResourceCaps2026_10_21:
         seeded = {f"2001:db8:{i}::1": deque([now]) for i in range(wa._PUBLIC_BUDGET_MAX_KEYS)}
         monkeypatch.setattr(wa, "_PUBLIC_BUDGET", seeded)
         assert wa._public_endpoint_over_budget("2001:db8:ffff::1") is False
-        assert (
-            len(wa._PUBLIC_BUDGET) <= wa._PUBLIC_BUDGET_MAX_KEYS
-        ), f"键集合无上限（M-67 回收失效）: {len(wa._PUBLIC_BUDGET)}"
+        assert len(wa._PUBLIC_BUDGET) <= wa._PUBLIC_BUDGET_MAX_KEYS, (
+            f"键集合无上限（M-67 回收失效）: {len(wa._PUBLIC_BUDGET)}"
+        )
 
     def test_download_content_disposition_filename_is_sanitized(
         self, app_env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
@@ -2988,9 +2988,9 @@ class TestIconEndpoints:
         # 写回 config.ini 后下次启动才能重新加载（与字体导入同一口径）
         from src import ui_icons
 
-        assert ui_icons.load_icon_preference(
-            Path(app_env.cfg), ui_icons.WEB_SECTION, ui_icons.WEB_ICON_KEY
-        ), "图标路径未写回 config.ini"
+        assert ui_icons.load_icon_preference(Path(app_env.cfg), ui_icons.WEB_SECTION, ui_icons.WEB_ICON_KEY), (
+            "图标路径未写回 config.ini"
+        )
 
     def test_upload_rejects_bad_base64(self, app_env: types.SimpleNamespace) -> None:
         token = _login(app_env.client)

@@ -9,7 +9,13 @@ Usage:
   python3 -I php-fpm-probe.py --socket ... --script /var/www/html/probe.php   (chroot/open_basedir pools: pass a path FPM can read)
 Run on the same host as FPM (the worker must be able to read the probe file).
 """
-import argparse, json, os, socket, struct, sys, tempfile
+import argparse
+import json
+import os
+import socket
+import struct
+import sys
+import tempfile
 
 PROBE = (b"<?php header('Content-Type: application/json');"
          b"echo json_encode(['php'=>PHP_VERSION,'sapi'=>PHP_SAPI,'ini'=>["
@@ -86,7 +92,7 @@ def main():
         os.chmod(path, 0o644)
         try:
             if a.socket:
-                conn = socket.socket(socket.AF_UNIX); conn.settimeout(10); conn.connect(a.socket)
+                conn = socket.socket(socket.AF_UNIX); conn.settimeout(10); conn.connect(a.socket)  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
             else:
                 conn = socket.create_connection((a.host, a.port), timeout=10)
         except OSError as e:

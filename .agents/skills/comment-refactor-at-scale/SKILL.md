@@ -207,7 +207,7 @@ checks a pure AST comparison cannot see.
 | 3 | Encoding / BOM / EOL shape (compared after decoding) | `verify_equivalence.py` | no `encoding` or `EOL shape` reason |
 | 4 | Measured-reading survival | `refactor_guard.py guard --strict-readings` | no `readings lost: <file>` entry |
 | 5 | Per-file comment density vs floor | repo gate + `refactor_guard.py preflight` | no file crossing the floor |
-| 6 | Formatter (per group, by the agent) + aggregated gates (once, by the controller) | black/isort + `run_gates.py` | no reformat; gates green |
+| 6 | Formatter (per group, by the agent) + aggregated gates (once, by the controller) | ruff + `run_gates.py` | no reformat; gates green |
 
 Run rows 1–4 per group while working, and once over the whole change set after the **last** edit:
 
@@ -224,10 +224,10 @@ re-done with precise edits. Then the density/preflight check and the repo's own 
 ```bash
 python <skill-dir>/scripts/refactor_guard.py preflight --repo <root> --base <baseline_dir>
 python scripts/check_annotations.py --baseline <baseline_dir>   # if the repo has one
-PYTHONUTF8=1 python -m black --check --diff --line-length 120 --target-version py314 <files>
+PYTHONUTF8=1 python -m ruff format --check <files>
 ```
 
-Black may demand `# （` spacing after a shortened comment — fix the comment, never the code.
+Ruff may demand `# （` spacing after a shortened comment — fix the comment, never the code.
 
 ## Stage 6 — Audit the Claims
 
@@ -269,7 +269,7 @@ three rules still hold:
    ≠ no work; and only 3 of 14 domains left a ledger, so no ledger ≠ no work either.
 3. **Revert out-of-bounds edits in place** before accepting any file as done. Check every diff line
    is inside the allowed edit class — the incident caught an agent that had edited inside a
-   `_SCRIPT = r"""…"""` literal, a constant-value change that black, isort, mypy and the annotation
+   `_SCRIPT = r"""…"""` literal, a constant-value change that ruff, mypy and the annotation
    checker all pass.
 
 Then hand the user the three-state list with a volume reading per row, and split the conclusion into
@@ -317,7 +317,7 @@ When a check reddens, the fix is determined by the surface, not by rewriting the
 
 See `references/pitfalls.md` (13 verified entries with detection commands). Most consequential:
 edits landing inside string literals; CRLF→LF or UTF-16→UTF-8 conversion invisible to the AST and
-black; a replacement swallowing a newline and turning a code line into a comment; deleting a comment
+ruff; a replacement swallowing a newline and turning a code line into a comment; deleting a comment
 phrase a test asserts verbatim; trusting a snapshot that never covered the frontend set; over-deleting
 until a per-file density floor trips; compressing a measured reading into a vaguer phrase; a
 dependency gap masquerading as a mass regression; a HEAD/archive baseline flipping EOL; trusting an

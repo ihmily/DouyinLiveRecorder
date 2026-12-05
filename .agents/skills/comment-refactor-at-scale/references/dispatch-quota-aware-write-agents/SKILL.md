@@ -70,7 +70,7 @@ under time pressure:
    3 of 14 domains left a ledger, so no ledger ≠ no work either.
 3. **Revert out-of-bounds edits in place** before accepting any file as done. Check every diff line is
    inside the allowed edit class — the incident caught an agent that had edited inside a
-   `_SCRIPT = r"""…"""` literal, a constant-value change that black, isort, mypy and the annotation
+   `_SCRIPT = r"""…"""` literal, a constant-value change that ruff, mypy and the annotation
    checker all pass.
 
 Then hand the user the three-state list with a volume reading per row, and split the conclusion into

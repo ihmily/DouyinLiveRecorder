@@ -232,22 +232,22 @@ def _fake_qt_modules() -> dict[str, types.ModuleType]:
     # 三个子模块 + 父包：生产侧是函数内 `from PySide6.QtXxx import ...`，
     # 命中 sys.modules 即绑定这里的替身（父包也要在，否则 import 机制会去找真包）。
     widgets = types.ModuleType("PySide6.QtWidgets")
-    widgets.QApplication = _FakeQApplication  # type: ignore[attr-defined]
-    widgets.QMenu = _FakeQMenu  # type: ignore[attr-defined]
-    widgets.QSystemTrayIcon = _FakeQSystemTrayIcon  # type: ignore[attr-defined]
+    widgets.QApplication = _FakeQApplication  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
+    widgets.QMenu = _FakeQMenu  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
+    widgets.QSystemTrayIcon = _FakeQSystemTrayIcon  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
     gui = types.ModuleType("PySide6.QtGui")
-    gui.QAction = _FakeQAction  # type: ignore[attr-defined]
-    gui.QColor = _FakeQColor  # type: ignore[attr-defined]
-    gui.QIcon = _FakeQIcon  # type: ignore[attr-defined]
-    gui.QPainter = _FakeQPainter  # type: ignore[attr-defined]
-    gui.QPen = _FakeQPen  # type: ignore[attr-defined]
-    gui.QPixmap = _FakeQPixmap  # type: ignore[attr-defined]
+    gui.QAction = _FakeQAction  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
+    gui.QColor = _FakeQColor  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
+    gui.QIcon = _FakeQIcon  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
+    gui.QPainter = _FakeQPainter  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
+    gui.QPen = _FakeQPen  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
+    gui.QPixmap = _FakeQPixmap  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
     core = types.ModuleType("PySide6.QtCore")
-    core.QTimer = _FakeQTimer  # type: ignore[attr-defined]
+    core.QTimer = _FakeQTimer  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
     parent = types.ModuleType("PySide6")
-    parent.QtWidgets = widgets  # type: ignore[attr-defined]
-    parent.QtGui = gui  # type: ignore[attr-defined]
-    parent.QtCore = core  # type: ignore[attr-defined]
+    parent.QtWidgets = widgets  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
+    parent.QtGui = gui  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
+    parent.QtCore = core  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
     return {
         "PySide6": parent,
         "PySide6.QtWidgets": widgets,
@@ -447,7 +447,7 @@ class TestTrayIcon:
         tray = web_tray.WebConsoleTray("127.0.0.1", 8000)
         # 直接换 _resource_roots 比造 sys.frozen 更贴近「探测到文件」这一被测点
         _original = web_tray._resource_roots
-        web_tray._resource_roots = lambda: [str(tmp_path)]  # type: ignore[assignment]
+        web_tray._resource_roots = lambda: [str(tmp_path)]  # type: ignore[assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
         try:
             assert tray._load_icon_from_disk() is not None
             assert isinstance(tray._build_icon(), _FakeQIcon)
@@ -465,7 +465,7 @@ class TestTrayIcon:
         custom.write_bytes(b"\x00\x00\x01\x00\x01\x00" + bytes(16))
         tray = web_tray.WebConsoleTray("127.0.0.1", 8000, icon_file=str(custom))
         _original = web_tray._resource_roots
-        web_tray._resource_roots = lambda: [str(tmp_path)]  # type: ignore[assignment]
+        web_tray._resource_roots = lambda: [str(tmp_path)]  # type: ignore[assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
         try:
             icon = tray._load_icon_from_disk()
             assert icon is not None
@@ -481,7 +481,7 @@ class TestTrayIcon:
         probe.write_bytes(b"\x89PNG")
         tray = web_tray.WebConsoleTray("127.0.0.1", 8000, icon_file=str(tmp_path / "gone.ico"))
         _original = web_tray._resource_roots
-        web_tray._resource_roots = lambda: [str(tmp_path)]  # type: ignore[assignment]
+        web_tray._resource_roots = lambda: [str(tmp_path)]  # type: ignore[assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
         try:
             icon = tray._load_icon_from_disk()
             assert icon is not None
@@ -494,7 +494,7 @@ class TestTrayIcon:
         # 一个坏路径绝不能把 start() 带崩（表现为「Web 面板起不来」）。
         tray = web_tray.WebConsoleTray("127.0.0.1", 8000, icon_file="bad\x00path.ico")
         _original = web_tray._resource_roots
-        web_tray._resource_roots = lambda: [str(tmp_path)]  # type: ignore[assignment]
+        web_tray._resource_roots = lambda: [str(tmp_path)]  # type: ignore[assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
         try:
             assert tray._load_icon_from_disk() is None
         finally:
@@ -503,7 +503,7 @@ class TestTrayIcon:
     def test_missing_disk_icon_falls_back_to_drawn(self, fake_qt: dict[str, types.ModuleType], tmp_path: Path) -> None:
         tray = web_tray.WebConsoleTray("127.0.0.1", 8000)
         _original = web_tray._resource_roots
-        web_tray._resource_roots = lambda: [str(tmp_path)]  # type: ignore[assignment]
+        web_tray._resource_roots = lambda: [str(tmp_path)]  # type: ignore[assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
         try:
             assert tray._load_icon_from_disk() is None
             assert isinstance(tray._build_icon(), _FakeQIcon)

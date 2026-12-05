@@ -27,17 +27,17 @@
 
 - **最低要求 / 目标 / mypy 检查版本**: Python >= 3.14（`requires-python = ">=3.14"`）；同时兼容 3.15，兼容范围事实源是 `pyproject.toml [tool.douyin-live-recorder]`（回归锁 `tests/test_runtime_version_compat.py`）。
 - **兼容范围**：Python 3.14 / 3.15，Node.js 24.22.2 / 26.13.0。CI `test` job 按 py3.14/3.15 × node24/26 四组合跑全量 pytest，`integration-verify` 按 node24/26 双线验证 `check_nodejs_installed()`；Docker 用 `PYTHON_VERSION`（默认 3.14）/ `NODE_MAJOR`（默认 24）两个构建参数切换，两条 Node 线的 NodeSource 脚本都钉 SHA256、未登记主版本 fail-closed。
-- **最低线不抬**：mypy / basedpyright / pyrightconfig 一律按 `3.14` 裁决（保住旧版类型语义面），3.15 由 CI `mypy --python-version 3.15` 追加复核；black 目标写 `['py314','py315']`，black 按最低公共特性集排版，输出与只写 py314 逐字相同。
+- **最低线不抬**：mypy / basedpyright / pyrightconfig / ty 一律按 `3.14` 裁决（保住旧版类型语义面），3.15 由 CI `mypy --python-version 3.15` 追加复核；Ruff `target-version = "py314"`，按最低公共特性集排版。
 - **3.14 破坏性变更**: `asyncio.get_event_loop()` 不再隐式创建事件循环（口径见 dlr-dev-playbook `references/concurrency-model.md`）；`pkg_resources`、PEP 594 亡故电池模块已移除；新代码统一走 `ctypes.WinDLL`（对齐 web.py，而非 `ctypes.windll`）。
-- 语法/编译检查一律用项目 venv 的 Python 3.14（3.13 做 `compileall`/`py_compile` 会误报 PEP 758 语法，见 dlr-dev-playbook `references/known-pitfalls.md`）；3.15 侧另有独立 venv 实测口径，不替代 3.14 的基准地位。
+- 语法/编译检查一律用项目 venv 的 Python （3.13 做 `compileall`/`py_compile` 会误报 PEP 758 语法，见 dlr-dev-playbook `references/known-pitfalls.md`）。
 
 ## 代码风格
 
 > 配置摘录自 `pyproject.toml [tool.*]`，配置本体才是事实源；门禁命令见「格式化命令」。
 
-- **Black**: `line-length = 120`、`target-version = ['py314', 'py315']`；排除 `.git`/`.venv`/`build`/`dist`/`__pycache__`/`.pyc`/`node`/`ffmpeg`、运行期产物目录与本地工具目录（`.agents`/`.workbuddy`/`typings` 等，完整清单见配置本体）。
-- **isort**: `profile = "black"`、`line_length = 120`、`known_first_party = ["src", "i18n"]`。
-- **mypy**: `python_version = "3.14"`（最低支持版本，勿抬到 3.15）；**不带路径参数**（范围取 `[tool.mypy].files`）；平台双跑 `mypy --platform linux` / `mypy --platform win32`，CI 另跑一趟 `mypy --python-version 3.15`。typings/ 存根告警见 dlr-dev-playbook `references/static-check-adjudication.md`。
+- **Ruff（格式 + 导入序）**: `line-length = 120`、`target-version = "py314"`、`include = ["*.py", "*.pyi"]`（Markdown 代码块不参与）；lint 只收确定性错误 `E9`/`F821`/`F811` 与导入序 `I`，其余规则与项目既有风格系统性冲突（见 pyproject 注释）。排除清单与 mypy/basedpyright 同源（`.agents`/`.workbuddy`/`typings`/运行期产物等，完整清单见配置本体）。
+- **ty（类型补充门禁）**: `[tool.ty.rules]` 只全局 ignore 三类已实证冲突项；其余诊断一律逐行 `# ty: ignore[规则] - 理由` 抑制，禁止把整条规则设为 ignore 来掩盖新增问题。Pytype 上游 2024.10.11 拒绝 Python >3.12（本仓 >=3.14），**不进可执行门禁**，仅作备案。
+- **mypy**: `python_version = "3.14"`（最低支持版本）；**不带路径参数**（范围取 `[tool.mypy].files`）；平台双跑 `mypy --platform linux` / `mypy --platform win32`，CI 另跑一趟 `mypy --python-version 3.15`。typings/ 存根告警见 dlr-dev-playbook `references/static-check-adjudication.md`。
 - **except 多异常写法**: 本仓统一 `except A, B:`（PEP 758 无括号）。新增写无括号，存量不为对齐而批量改；需 `as` 绑定时回退加括号。
 
 ### 注释约定
@@ -46,7 +46,6 @@
 - **写「为什么」而非「做什么」**：边界条件、平台差异、风控信号、降级路径、异常吞没后果、并发与时序假设。三个层次：模块头总览 / 函数级职责 / 关键分支与边界；参照 `src/stream_select.py`、`src/scheduler.py`。
 - **引用代码位置优先写锚点（符号名 / 唯一语句片段），不写 `file:line`**: 行号随文件增删漂移。确需给读数时写「实测日期 + 取数命令」，便于复跑。
 - **修改注释只增不改**：不得删除或重写已有解释性注释；需修正时在其下方补充。**例外**：不适用于已被证伪的事实性陈述。
-- **「更正考古」段可压缩**：多层叠加的修订允许压为「当前实测状态 + 一行 `[历史注]`」，但实测读数、常量名、判据、回归锁用例名逐字保留。
 
 ## 项目结构
 
@@ -92,7 +91,7 @@
 ## 依赖管理
 
 - **运行时依赖**: `pyproject.toml [project.dependencies]` 与 `requirements.txt` 保持同步。回归锁：`tests/test_regression_gates.py`。
-- **开发 / 构建 / GUI 依赖**: `pip install .[dev]`（pytest / pytest-asyncio / pytest-cov / black / isort / mypy / pre-commit）/`.[build]`（PyInstaller>=6.10.0）/`.[gui]`（PySide6 一条）；三者均不进运行时清单。
+- **开发 / 构建 / GUI 依赖**: `pip install .[dev]`（pytest / pytest-asyncio / pytest-cov / ruff / ty / mypy / pre-commit）/`.[build]`（PyInstaller>=6.10.0）/`.[gui]`（PySide6 一条）；三者均不进运行时清单。
 - **i18n 依赖**: PyYAML（zh_TW.yaml 加载；缺失时仅损失 YAML 格式）。
 - **GUI 包版本下限**: `PySide6>=6.12.0`（`requirements.txt`、`pyproject.toml` 运行时依赖与 `[gui]` 三处同值）。
 - **安全下限**: `starlette>=1.3.1`、`urllib3>=2.8.0`、`h2>=4.4.1`、`brotli>=1.2.1`。优先抬下限而非 `--ignore-vuln` 白名单。
@@ -101,8 +100,8 @@
 
 ## 测试
 
-- **pytest 配置**（`pyproject [tool.pytest.ini_options]`）: `testpaths=["tests"]`、`python_files=["test_*.py"]`、`python_classes=["Test*"]`、`python_functions=["test_*"]`、`asyncio_mode="auto"`。
-- **质量门禁（须保持）**: 命令一律取「格式化命令（门禁唯一基准）」一节，**不得在此重述路径参数**。判定口径：`pytest` 0 警告 + black/isort/mypy 全绿 + `basedpyright` 0 error/0 warning。
+- **pytest 配置**（`pyproject [tool.pytest.ini_options]`）: `testpaths=["tests"]`、`python_files=["test_*.py"]`、`python_classes=["Test*"]`、`python_functions=["test_*"]`、`asyncio_mode="auto"`、`asyncio_default_fixture_loop_scope="function"`（显式锁定消除 pytest-asyncio 弃用告警，避免未来默认改 fixture-scope 造成语义漂移）。
+- **质量门禁（须保持）**: 命令一律取「格式化命令（门禁唯一基准）」一节，**不得在此重述路径参数**。判定口径：`pytest` 0 警告 + ruff/ty/mypy 全绿 + `basedpyright` 0 error/0 warning。
 - **pytest「0 警告」口径**: warnings summary 为空。第三方库告警一律经 `filterwarnings` 显式 ignore 并附来源注释；**禁止用 filterwarnings 掩盖项目自身告警**。
 - 覆盖率源码 `src/`、排除 `tests/`/`__pycache__/`/`node/`/`ffmpeg/` 等；门禁：`python scripts/check_coverage.py`。
 - **前端用例（`tests/frontend/*.mjs`）**: Node 内置 `node:test`，零 npm 依赖；新增前端用例沿用「`.mjs` 真用例 + `.py` 包装」双文件结构。
@@ -137,9 +136,11 @@ docker compose up -d
 ## 格式化命令（门禁唯一基准）
 
 ```bash
-# PYTHONUTF8=1 属门禁语义、不得删（MID-63）：GBK locale 下 isort 会对含中文注释文件静默跳过、rc 仍 0。
-PYTHONUTF8=1 python -m black --check --diff --line-length 120 --target-version py314 --target-version py315 .
-PYTHONUTF8=1 python -m isort --check-only --diff --profile black --line-length 120 .
+# PYTHONUTF8=1 属门禁语义、不得删（MID-63）：GBK locale 下含中文注释文件的编码问题曾致静默跳过、rc 仍 0。
+# Ruff 0.17.6 起接管原 black（格式）+ isort（导入序）：include 限 *.py/pyi，Markdown 代码块不参与。
+PYTHONUTF8=1 python -m ruff format --check .
+PYTHONUTF8=1 python -m ruff check --select E9,F821,F811,I .
+ty check                  # 逐行 ty: ignore 带理由抑制；全局规则 ignore 仅三类已实证冲突项
 mypy                      # 不带路径，范围取 pyproject [tool.mypy].files（本机平台目标）
 mypy --platform linux     # 平台双跑：本机非 linux 时补测 linux 目标（涉平台专属符号必查）
 mypy --platform win32     # 平台双跑：本机非 win32（含 Linux CI）时补测 win32 目标（同范围、不带路径）
@@ -159,11 +160,6 @@ python scripts/check_skill_agents_consistency.py  # Skill 目录与 AGENTS.md �
 - 命令：`basedpyright`（不传路径，范围取 `pyproject [tool.basedpyright]`），要求 0 error/0 warning；mypy 是跨平台 CI 门禁（Linux runner），basedpyright 是本地严格度补充。
 - **`pyright` / Pylance 的定位**: `pyright` 只是 basedpyright 的引擎基座，**不是第三条门禁**；Pylance 无命令行入口，不得为绕过许可证去 shell 驱动它。
 - **裁决规则**: CI 只跑 mypy。仅单平台出现的 basedpyright 结论，以与 CI 一致的 Linux 一侧为准。
-
-### isort 收尾清理 `.isorted` 备份残留
-
-PowerShell: `Get-ChildItem -Recurse -Filter *.isorted | Where-Object { $_.FullName -notmatch '\\(\.venv|node_modules)\\' } | Remove-Item -Force`
-POSIX: `find . -name "*.isorted" -delete`
 
 ## 完成定义（Definition of Done）
 
@@ -186,7 +182,7 @@ POSIX: `find . -name "*.isorted" -delete`
 ## 关键约定
 
 1. **版本号同步**: 唯一事实源 `pyproject.toml`；`main.py`/`src/web_api.py` 经 `importlib.metadata` 读取，`Dockerfile` 经 `APP_VERSION` 注入。改版本后运行 `python scripts/sync_metadata.py` 重生成 `uv.lock` 与 `DouyinLiveRecorder.egg-info`；`scripts/check_version.py` 校验动态消费方。
-2. **行宽**: 120 字符（black + isort 统一）。
+2. **行宽**: 120 字符（Ruff 格式 + 导入序统一）。
 7. **排除目录**: `node/`/`ffmpeg/`/`downloads/`/`__pycache__/` 在所有工具均排除。
 
 > 关键约定 #3–#16 详情已外迁至 dlr-dev-playbook `references/key-conventions.md`。

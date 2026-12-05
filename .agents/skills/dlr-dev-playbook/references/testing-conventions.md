@@ -173,7 +173,7 @@ proc = subprocess.run(cmd, capture_output=True, text=True)  # 绝不
 - **注释内容**：写「为什么」而不是「是什么」——边界条件、平台差异、风险信号、降级路径。
 - **except 语法**：新代码写 `except A, B:`（无括号，PEP 758）。既有 `except (A, B):` 不要单纯为了对齐而改。
 - **命名**：测试文件与源模块同名（`src/x.py` ↔ `tests/test_x.py`）。
-- **行宽**：120 字符（Black 配置）。
+- **行宽**：120 字符（Ruff 配置）。
 
 ## 10. 验证
 

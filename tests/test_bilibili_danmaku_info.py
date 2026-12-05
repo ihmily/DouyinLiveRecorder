@@ -277,7 +277,7 @@ def _join_body(args: dict) -> dict[str, object]:
     client = BilibiliDanmaku(on_message=lambda m: None, on_close=lambda r: None, on_ready=lambda: None)
     client._args = args
     ws = _FakeWs()
-    client._ws = ws  # type: ignore[assignment]
+    client._ws = ws  # type: ignore[assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
     asyncio.run(client._join_room())
     assert ws.sent, "进房包未发送"
     # 进房包帧头固定 16 字节（包长/头长/版本/op/seq），跳过帧头解析 JSON 载荷。
@@ -376,7 +376,7 @@ def _decode_auth_reply(payload: bytes) -> tuple[Any, Any]:
 
     client = BilibiliDanmaku(on_message=lambda m: None, on_close=lambda r: None, on_ready=lambda: None)
     ws = _FakeAuthWs()
-    client._ws = ws  # type: ignore[assignment]
+    client._ws = ws  # type: ignore[assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
     # 手工拼一条协议帧：头部 >IHHII = (包长, 头长 16, 协议版本 1, operation=8 即 AUTH_REPLY,
     # 序列号 1) + JSON 载荷。用真帧喂 decode_message 才能走到认证分支；大端 > 与 B站 WS 协议
     # 严格一致，头长恒 16。
@@ -477,7 +477,7 @@ def _watchdog_client() -> tuple[Any, Any]:
 
     client = BilibiliDanmaku(on_message=lambda m: None, on_close=lambda r: None, on_ready=lambda: None)
     ws = _FakeAuthWs()
-    client._ws = ws  # type: ignore[assignment]
+    client._ws = ws  # type: ignore[assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
     return client, ws
 
 

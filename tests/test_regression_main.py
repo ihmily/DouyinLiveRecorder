@@ -253,9 +253,9 @@ class TestFlvConvertBeforeCommentEnd:
         # 修复前 FLV 在 comment_end 早退路径上是 0 次调用（已录内容永久留在 .flv）；
         # MKV/MP4 任何路径都必须是 0 次（成品容器不转码，历史行为不可改）。
         calls = self._drive(save_type)
-        assert (
-            len(calls) == expected
-        ), f"{save_type} 在 comment_end 路径上转码调用次数应为 {expected}，实为 {len(calls)}"
+        assert len(calls) == expected, (
+            f"{save_type} 在 comment_end 路径上转码调用次数应为 {expected}，实为 {len(calls)}"
+        )
 
     @pytest.mark.parametrize("save_type", ["FLV", "MKV", "MP4"])
     def test_not_started_never_converts(self, save_type: str) -> None:
@@ -478,7 +478,9 @@ class TestPlatformHostSchemeAgnostic:
             host = self._SAMPLE_HOSTS.get(entry, entry)
             for scheme in ("http", "https"):
                 url = f"{scheme}://{host}/123456"
-                handlers = [handler.__name__ for matcher, handler in main._PLATFORM_RESOLVERS if matcher(url)]
+                handlers = [
+                    getattr(handler, "__name__", "") for matcher, handler in main._PLATFORM_RESOLVERS if matcher(url)
+                ]
                 if not handlers:
                     unmatched.append(url)
         assert unmatched == [], f"以下准入地址无任何解析器命中（会无限空转）: {unmatched}"
@@ -486,7 +488,7 @@ class TestPlatformHostSchemeAgnostic:
     def test_xiaohongshu_http_and_https_hit_the_same_resolver(self) -> None:
         # 本轮修掉的第 8 条（该残留）：单点复现，避免上面的遍历将来因新增条目而漂移
         hit = {
-            handler.__name__
+            getattr(handler, "__name__", "")
             for matcher, handler in main._PLATFORM_RESOLVERS
             if matcher("http://www.xiaohongshu.com/1") or matcher("https://www.xiaohongshu.com/1")
         }

@@ -68,9 +68,9 @@ def test_include_matches_mypy_files_exactly() -> None:
 def test_strictness_and_interpreter_match_basedpyright() -> None:
     cfg = _json()
     bp = _pyproject()["tool"]["basedpyright"]
-    assert (
-        cfg.get("typeCheckingMode") == bp["typeCheckingMode"]
-    ), "严格度与 basedpyright 不一致：IDE 红线与本地门禁不同尺度"
+    assert cfg.get("typeCheckingMode") == bp["typeCheckingMode"], (
+        "严格度与 basedpyright 不一致：IDE 红线与本地门禁不同尺度"
+    )
     assert cfg.get("pythonVersion") == bp["pythonVersion"], "pythonVersion 与 basedpyright 不一致"
     assert cfg.get("venvPath") == bp["venvPath"] and cfg.get("venv") == bp["venv"], "venv 指向与 basedpyright 不一致"
 
@@ -95,6 +95,6 @@ def test_pylance_is_not_claimed_as_gate_evidence() -> None:
     # 第三条无人裁决的门禁，制造无法自证的红色波浪线。
     cfg = _json()
     assert cfg.get("typeCheckingMode") != "off", "typeCheckingMode=off 会让这份配置变成纯装饰"
-    assert (
-        "strict" not in str(cfg.get("typeCheckingMode", "")).lower()
-    ), "strict 会把 IDE 变成第三条门禁（mypy/basedpyright 都不按它判），制造无法自证的红色波浪线"
+    assert "strict" not in str(cfg.get("typeCheckingMode", "")).lower(), (
+        "strict 会把 IDE 变成第三条门禁（mypy/basedpyright 都不按它判），制造无法自证的红色波浪线"
+    )

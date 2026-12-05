@@ -13,7 +13,7 @@
 
 ## 0. 任务性质（硬约束）
 
-- **只读审查**。严禁编辑、创建、删除、格式化仓库内任何文件；严禁运行 `black`/`isort` 的写入形态、
+- **只读审查**。严禁编辑、创建、删除、格式化仓库内任何文件；严禁运行 `ruff format` 的写入形态、
   `pytest --cov`、`pip install`、任何 `git add/commit/checkout/reset/stash/clean`。
 - 允许：Read/Grep/Glob、只读的 `git show/log/diff/grep`、以及「只打印不写盘」的解释器单行片段
   （用 <解释器路径与版本>）。

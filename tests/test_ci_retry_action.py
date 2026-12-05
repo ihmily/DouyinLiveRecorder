@@ -241,9 +241,9 @@ def test_fail_fast_codes_input_declared_with_empty_default() -> None:
     # input 必须以 env 形态进入脚本（与 command/attempts 同一口径），否则脚本读不到值。
     env = doc["runs"]["steps"][0]["env"]
     assert isinstance(env, dict), "run 步骤的 env 必须是映射"
-    assert (
-        env.get("RETRY_FAIL_FAST_CODES") == "${{ inputs.fail_fast_codes }}"
-    ), f"env 未把 input 传给脚本：{env.get('RETRY_FAIL_FAST_CODES')!r}"
+    assert env.get("RETRY_FAIL_FAST_CODES") == "${{ inputs.fail_fast_codes }}", (
+        f"env 未把 input 传给脚本：{env.get('RETRY_FAIL_FAST_CODES')!r}"
+    )
 
 
 def test_fail_fast_branch_exits_with_original_rc_before_backoff() -> None:
@@ -354,9 +354,9 @@ def test_retry_script_behaviour_with_real_bash(tmp_path: Path, case: _BehaviourC
     out = proc.stdout
 
     assert runs == case.want_runs, f"{case.title}：实际执行 {runs} 次，期望 {case.want_runs} 次；stdout={out!r}"
-    assert (
-        proc.returncode == case.want_rc
-    ), f"{case.title}：最终 rc={proc.returncode}，期望 {case.want_rc}；stdout={out!r}"
+    assert proc.returncode == case.want_rc, (
+        f"{case.title}：最终 rc={proc.returncode}，期望 {case.want_rc}；stdout={out!r}"
+    )
     for needle in case.want_in:
         assert needle.encode("utf-8") in out, f"{case.title}：stdout 缺少 {needle!r}；实际 {out!r}"
     for needle in case.want_not_in:

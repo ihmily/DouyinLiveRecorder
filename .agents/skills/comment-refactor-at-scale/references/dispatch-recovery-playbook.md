@@ -44,10 +44,10 @@ the diff set is the primary coverage source, the ledger is the audit trail for i
 ## 3. Out-of-bounds edits: detect, then revert in place
 
 A dead agent's leftover damage is usually an edit outside its allowed class, invisible to
-black/isort/mypy. Detect it mechanically before accepting any file as done:
+ruff/mypy. Detect it mechanically before accepting any file as done:
 
 - **Python**: every added/removed diff line must be a comment line after stripping; `ast.dump` must
-  equal the pre-wave baseline; per-file CRLF/LF counts must be unchanged (both AST and `black` are
+  equal the pre-wave baseline; per-file CRLF/LF counts must be unchanged (both AST and ruff format are
   blind to a whole-file line-ending flip).
 - **JS / CSS / HTML / VBS**: strip comments, then compare the remaining code lines to baseline.
 - **String literals are values, not comments.** An agent told to slim comments will "fix" copy inside

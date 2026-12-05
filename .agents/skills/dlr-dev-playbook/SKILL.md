@@ -60,7 +60,7 @@ agent_created: true
 
 ### 铁律 4：门禁只在本地入口跑一次
 
-**不要在任何文档或 skill 里复制 black/isort/mypy 命令清单**——那会制造并行事实源并在 `AGENTS.md` 更新后静默漂移。全量门禁只有一个入口：`python scripts/run_gates.py`（命令清单运行时从 `AGENTS.md`「格式化命令」章节解析）。
+**不要在任何文档或 skill 里复制 ruff/ty/mypy 命令清单**——那会制造并行事实源并在 `AGENTS.md` 更新后静默漂移。全量门禁只有一个入口：`python scripts/run_gates.py`（命令清单运行时从 `AGENTS.md`「格式化命令」章节解析）。
 
 ## 路由表
 
@@ -82,7 +82,7 @@ agent_created: true
 | 项 | 命令 / 判据 |
 |---|---|
 | 全量门禁 | `python scripts/run_gates.py`（在仓库根目录执行，退出码 0 = 全绿） |
-| 收窄排障 | `--only mypy`、`--only black`、`--keep-going`（失败后续跑）、`--list`（只列命令不执行） |
+| 收窄排障 | `--only mypy`、`--only ruff`、`--keep-going`（失败后续跑）、`--list`（只列命令不执行） |
 | 平台增跑 | `mypy --platform linux <paths>`（仅当改动涉及 `sys.platform` 分支或平台专属符号） |
 | 单测 | `pytest tests/test_<module>.py -v` → **0 warnings**；涉及子进程输出时再单独跑一次该文件（抓 GBK/UTF-8 代码页问题） |
 | 覆盖率 | `python scripts/check_coverage.py`（模块阈值在脚本内 `MODULE_THRESHOLDS`） |
@@ -115,7 +115,7 @@ agent_created: true
 - `patch.dict(os.environ, {...})` 改环境变量（Windows 32767 限制下必炸）。
 - `monkeypatch.setattr(main.subprocess, "Popen", fake)` 直接改 stdlib 模块属性。
 - 用 `# type: ignore` 压平台专属符号（在任一平台上都是错的）。
-- 把无括号 `except A, B:` 「顺手改成」带括号（过不了 `black --check`）。
+- 把无括号 `except A, B:` 「顺手改成」带括号（过不了 `ruff format --check`）。
 - 用 `chmod(0o444)` 测 `config_io` 只读路径（对 `os.replace` 无效）。
 - 测试里自己实现一遍被测逻辑（假绿）。
 - 把门禁命令清单复制到文档或 skill 里。

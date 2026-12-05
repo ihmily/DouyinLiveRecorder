@@ -2,7 +2,7 @@
 # CI —— 静态检查 / 类型检查 / 测试 / 构建验证
 # -----------------------------------------------------------------------------
 # 技术栈事实（本文件所有步骤均按此适配，勿凭猜测改动）：
-#   · 纯 Python 项目（requires-python >= 3.14，兼容至 3.15；black target py314/py315），**无前端构建**
+#   · 纯 Python 项目（requires-python >= 3.14，兼容至 3.15；ruff target py314），**无前端构建**
 #     —— web/ 仅为 Starlette 的静态资源（index.html / app.js / style.css），
 #        仓库内不存在 package.json / lock 文件，故 **不需要 npm ci / node build**。
 #   · Node.js 仅作为「JS 签名脚本运行时」：src/javascript/*.js 由 exejs / PyExecJS
@@ -121,8 +121,8 @@ jobs:
       node_latest: ${{ steps.consts.outputs.node_latest }}
       node_matrix: ${{ steps.consts.outputs.node_matrix }}
       # —— 静态检查工具固定版本（见 consts 步骤内注释）——
-      black_version: ${{ steps.consts.outputs.black_version }}
-      isort_version: ${{ steps.consts.outputs.isort_version }}
+      ruff_version: ${{ steps.consts.outputs.ruff_version }}
+      ty_version: ${{ steps.consts.outputs.ty_version }}
       mypy_version: ${{ steps.consts.outputs.mypy_version }}
       pytest_version: ${{ steps.consts.outputs.pytest_version }}
       # [2026-10-17] 原「—— 路径过滤结果 —— filters: ${{ steps.filter.outputs.changes }}」
@@ -139,7 +139,7 @@ jobs:
           # 兼容范围的事实源是 pyproject.toml [tool.douyin-live-recorder]（回归锁：
           # tests/test_runtime_version_compat.py）；下面每个值都必须与那一节对得上。
           # python_min     : 最低支持版本，用作 mypy 基准与覆盖率门禁基准版本
-          # python_latest  : 最高支持版本，用作格式化检查（与 black target-version 上界对齐）
+          # python_latest  : 最高支持版本（ruff target-version 取最低 3.14，按最低公共特性集排版）
           # python_matrix  : 测试矩阵两条线都要跑。下限仍固定 3.14 —— requires-python =
           #                  ">=3.14" 且全库使用 PEP 758 无括号多异常语法（except A, B:），
           #                  3.13 及以下连解析都过不了；上界 3.15 为新增支持，不是替换。
@@ -158,25 +158,23 @@ jobs:
             echo 'node_matrix=["24","26"]'
           } >> "$GITHUB_OUTPUT"
 
-          # 静态检查工具**固定版本**：black / isort 的新大版本会改变格式化结果，
+          # 静态检查工具**固定版本**：ruff / ty 的大版本会改变格式或类型结论，
           # 不固定会导致「代码未改动却突然 CI 变红」。此处集中声明便于统一升级
           # （dependabot 不会更新 workflow 内联的 pip 版本，需人工随 pyproject 一起 bump）。
           # pytest 同属此类：typecheck job 靠它把 tests/ 里的 pytest.* 按真实类型检查，
-          # 版本漂移会直接改变类型结论（与 black / isort 同一「代码未改动却 CI 变红」形态）。
-          # 四个值须与本地 .venv 实装版本**逐一同值**（AGENTS.md「格式化命令」的可外推前提），
-          # 否则「本地门禁全绿」不等于「CI 会绿」。isort 现 9.0.2 = 本机实装（2026-10-04 抬，
-          # 原 9.0.1 与本地差一个补丁位）；black 现 26.10.1 = 本机实装（2026-10-17 抬，原 26.5.1）——
-          # 抬之前已用 26.5.1 与 26.10.1 两个版本各自全量跑过一次 --check，两版结论逐字相同
-          # （当时 239 files unchanged，本轮收尾复跑 242），即这次抬值不改变判定，只消除「本地≠CI 版本」的外推缺口。
-          # [2026-10-31 抬值] mypy 2.4.0 → 2.4.1、pytest 9.1.1 → 9.2.0：两者均为 PyPI 当日最新版，
-          # 且与本机 .venv 实装逐一同值。抬值前用这两版跑过完整门禁：mypy 本机与 --platform linux
-          # 均 245 source files / 0 issues；pytest 4764 passed / 16 skipped / 0 warnings；black 246 files
-          # unchanged、isort rc=0（black / isort 已是当日最新，无需变）。
-          # 同一组版本还写进 .pre-commit-config.yaml 的两个 mirror rev（三面收敛为一面）：
+          # 版本漂移会直接改变类型结论（与 ruff/ty 同一「代码未改动却 CI 变红」形态）。
+          # 五个值须与本地 .venv 实装版本**逐一同值**（AGENTS.md「格式化命令」的可外推前提），
+          # 否则「本地门禁全绿」不等于「CI 会绿」。
+          # [2026-12-06 迁移] ruff 0.17.6 / ty 1.2.0 = 本机实装；同批将原 black 26.10.1 +
+          # isort 9.0.2 两常量换为这两条（格式 + 导入序 + 确定性 lint 由 ruff 接管，
+          # 类型补充由 ty 接管）。切换前用这两版跑过完整门禁：ruff format 250 files unchanged、
+          # ruff check 0 报错、ty 0 诊断（逐行 ignore 带理由），mypy 双平台与 pytest 保持全绿。
+          # [历史注] mypy 2.4.1 / pytest 9.2.0 沿用 2026-10-31 抬值，两版当日已全量验证过。
+          # ruff 版本还写进 .pre-commit-config.yaml 的 ruff-pre-commit mirror rev（三面收敛）：
           # 三处任一处单独抬，就会造出「pre-commit 用 A 版本格式化、CI 用 B 版本判定」的互擦。
           {
-            echo "black_version=26.10.1"
-            echo "isort_version=9.0.2"
+            echo "ruff_version=0.17.6"
+            echo "ty_version=1.2.0"
             echo "mypy_version=2.4.1"
             echo "pytest_version=9.2.0"
           } >> "$GITHUB_OUTPUT"
@@ -199,7 +197,7 @@ jobs:
   # 各项检查都是「秒级、零运行时依赖」，合并进同一 job 可省去多次 runner 冷启动
   # （约 30~60s），同时用独立 step 名保留清晰的失败归因。
   static:
-    name: Static Checks (black / isort / version / pins / i18n / annotations)
+    name: Static Checks (ruff / ty / version / pins / i18n / annotations)
     needs: setup
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -221,44 +219,29 @@ jobs:
       - name: Install lint tools
         uses: ./.github/actions/retry
         with:
-          label: pip 安装 lint 工具（black / isort）
+          label: pip 安装 lint 工具（ruff / ty）
           command: >-
             python -m pip install --upgrade pip
-            && pip install "black==${{ needs.setup.outputs.black_version }}" "isort==${{ needs.setup.outputs.isort_version }}"
+            && pip install "ruff==${{ needs.setup.outputs.ruff_version }}" "ty==${{ needs.setup.outputs.ty_version }}"
 
-      # 门禁显式传参（AGENTS.md 约定）：line-length / target-version / profile 不经
-      # 配置文件隐式继承，必须写全；排除目录仍由 pyproject [tool.black].exclude /
-      # [tool.isort].extend_skip 声明，此处无需重复传参。
-      # PYTHONUTF8=1（MID-63）：非 UTF-8 locale 下 isort 会对含中文注释的文件抛
-      # 'gbk' codec 编码错误并**静默跳过**、同时返回 rc=0（Windows 中文环境实测 17 个
-      # 自有文件被跳过，含 main.py / src/spider.py），门禁查了个空气。Linux runner 默认
-      # UTF-8 不受影响，但仍与 AGENTS.md「格式化命令」块逐字对齐，避免「本地过、CI 红」
-      # 的反向漂移。
-      - name: Run black --check
+      # 命令与 AGENTS.md「格式化命令」块逐字对齐。Ruff 2026-12-06 起接管
+      # 原 black（格式）+ isort（导入序）：line-length / target-version / include /
+      # extend-exclude 由 pyproject [tool.ruff] 声明，此处不重复传参。
+      # PYTHONUTF8=1（MID-63）保留为门禁语义：与 AGENTS.md 块同口径，防本地/CI 漂移。
+      - name: Run ruff format --check
         env:
           PYTHONUTF8: "1"
-        run: python -m black --check --diff --line-length 120 --target-version py314 --target-version py315 .
+        run: python -m ruff format --check .
 
-      - name: Run isort --check
+      - name: Run ruff check
         env:
           PYTHONUTF8: "1"
-        run: python -m isort --check-only --diff --profile black --line-length 120 .
+        run: python -m ruff check --select E9,F821,F811,I .
 
-      # 「有告警即失败」（MID-63 第二条）：isort/black 的 Unable to parse file 走的是
-      # UserWarning 通道，rc 仍为 0，故必须在命令层把它转成硬失败。PYTHONUTF8 已消除
-      # 根因，这一层是防回归网（换机器/换 locale 也不会静默漏文件）。
-      - name: Gate isort/black silent-skip warnings
+      - name: Run ty check
         env:
           PYTHONUTF8: "1"
-        shell: bash
-        run: |
-          set -euo pipefail
-          out=$(python -m isort --check-only --profile black --line-length 120 . 2>&1 >/dev/null || true)
-          if printf '%s' "$out" | grep -q "Unable to parse file"; then
-            printf '::error::isort 静默跳过文件（门禁假绿）：\n%s\n' "$out"
-            exit 1
-          fi
-          echo "isort 未跳过任何文件"
+        run: ty check
 
       # 校验「版本号单一事实源」：pyproject.toml 为准，
       # main.py / src/web_api.py 动态读取、Dockerfile 经 APP_VERSION 注入
@@ -310,7 +293,7 @@ jobs:
   # （starlette 旧下限 0.49.1 就把 CVE-2026-48710 的 <=1.0.0 整段留在合法区间内）。
   # pip-audit 直查 OSV：解析 requirements.txt 到临时环境后逐个比对公告。
   # 刻意只装在本 job（**不进 requirements.txt / [project.dependencies]**：
-  # 它是审计工具、不是运行时依赖，与 pytest/black 同理归 dev 侧）。
+  # 它是审计工具、不是运行时依赖，与 pytest/ruff 同理归 dev 侧）。
   # 独立成 job 而非塞进 static：static 只装两个秒级 lint 工具，pip-audit 要解析全部
   # 运行时依赖（分钟级），混在一起会拖慢最常被看的格式门禁，且失败归因会含糊。
   deps-audit:
@@ -532,16 +515,17 @@ jobs:
       # pytest-asyncio 由 pyproject [tool.pytest.ini_options] asyncio_mode = "auto" 驱动；
       # pytest-cov 必装：scripts/check_coverage.py 依赖其产出的 .coverage 数据文件。
       #
-      # black / isort / mypy 同装（版本取 setup job 常量，与 static / typecheck 两个 job 同值）：
-      # 门禁脚本的两条回归锁**真起子进程**调用它们——
-      #   · tests/test_regression_gates.py::test_run_gates_fatal_patterns_reach_stderr_channel
-      #     要用真实 isort 复现「非 UTF-8 源文件 → Unable to parse file 走 UserWarning、rc 仍为 0」；
+      # ruff / ty / mypy 同装（版本取 setup job 常量，与 static / typecheck 两个 job 同值）：
+      # 门禁脚本的回归锁**真起子进程**调用工具——
       #   · tests/test_run_gates.py::test_check_executables_accepts_module_fallback_without_path_scripts
-      #     要求 black / mypy 在当前解释器里 importable（验证裸 console-script 不在 PATH 时
-      #     run_gates 的 `python -m` 兜底不误报 rc=3）。
-      # 缺装时的症状是 `No module named isort` → rc=1 → 用例红（2026-09-26 CI 实测两条红）。
+      #     要求 mypy 在当前解释器里 importable（验证裸 console-script 不在 PATH 时
+      #     run_gates 的 `python -m` 兜底不误报 rc=3）；
+      #   · ruff / ty 作为本轮新增门禁工具，pytest job 同样装上以消除「本地有、CI 没有」的漂移。
+      # [2026-12-06] 原 isort 依赖已随 black 一同移除：
+      #   test_regression_gates.py::test_run_gates_fatal_patterns_reach_stderr_channel 改用通用
+      #   子进程写 stderr 复现形态，不再依赖真 isort，故 CI 无需再装它。
       # 刻意**不**改成「工具缺失就 skip」：那与 MID-2264 同形——skipped 与 passed 在汇总里
-      # 不可区分，两条锁会在 ubuntu 上静默消失；装工具才能让它们真的在 CI 上执行。
+      # 不可区分，锁会在 ubuntu 上静默消失；装工具才能让它们真的在 CI 上执行。
       - name: Install dependencies
         uses: ./.github/actions/retry
         with:
@@ -549,8 +533,8 @@ jobs:
           command: >-
             python -m pip install --upgrade pip
             && pip install -r requirements.txt pytest pytest-asyncio pytest-cov
-            "black==${{ needs.setup.outputs.black_version }}"
-            "isort==${{ needs.setup.outputs.isort_version }}"
+            "ruff==${{ needs.setup.outputs.ruff_version }}"
+            "ty==${{ needs.setup.outputs.ty_version }}"
             "mypy==${{ needs.setup.outputs.mypy_version }}"
 
       # Qt 侧反 skip 兜底（2026-10-18）：两个 Qt 测试模块靠 pytest.importorskip 降级到 skip，
@@ -571,10 +555,10 @@ jobs:
       - name: Run pytest with coverage
         run: pytest --cov=src --cov-report=term-missing --cov-report=xml
 
-      # 「有告警即失败」pytest 侧（与上方 isort/black 兜底步骤同一形态）：
+      # 「有告警即失败」pytest 侧（与 run_gates 的 stderr 兜底同一形态）：
       # pyproject filterwarnings 已忽略已知第三方告警，理论上 warnings summary 恒为空。
       # 但若有人新增未过滤的告警、或第三方库升级引入新告警，summary 段会出现但 pytest rc 仍为 0
-      # （与 isort「Unable to parse file」走 UserWarning 通道、rc 恒 0 同理）。
+      # （与工具静默跳过源文件、rc 恒 0 同一形态）。
       # 注：pytest 的 warnings summary 走 stdout（非 stderr），故此处捕获 stdout。
       - name: Gate pytest warnings summary
         shell: bash

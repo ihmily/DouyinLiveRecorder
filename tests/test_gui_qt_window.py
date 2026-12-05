@@ -38,7 +38,7 @@ def app() -> QApplication:
     instance = QApplication.instance()
     if instance is None:
         instance = QApplication([])
-    return instance  # type: ignore[return-value]
+    return instance  # type: ignore[return-value]  # ty: ignore[invalid-explicit-return] - QCoreApplication 降级契约
 
 
 @pytest.fixture()

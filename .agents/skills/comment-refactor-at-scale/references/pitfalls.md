@@ -17,7 +17,7 @@ command that found it. Repo-specific instances are labelled; the mechanism gener
 - **Second failure in the same round**: the formatter then demanded `# （` spacing for a shortened
   comment. One edit, two independent red surfaces — fix both before declaring the group done.
 
-## 2. CRLF → LF conversion invisible to the AST and to black
+## 2. CRLF → LF conversion invisible to the AST and to ruff format
 
 - **Symptom**: signature check passes, formatter passes, but the diff shows the whole file rewritten.
 - **Mechanism**: `Path.write_text()` (and most "fix the file" fallbacks) normalize EOL. Line

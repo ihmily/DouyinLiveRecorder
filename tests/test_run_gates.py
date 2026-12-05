@@ -2,7 +2,7 @@
 #
 # 覆盖三类必须锁住的行为：
 #   1) 门禁清单从 AGENTS.md「格式化命令」章节解析（唯一事实源，不得漂移成脚本内清单）；
-#   2) 写型 black/isort 的兜底拦截判定（含 `--profile black` 参数值误报的形态）；
+#   2) 写型 ruff format 的兜底拦截判定（含 `ruff check` 子命令不误报的形态）；
 #   3) 回路安全不变量：--list 输出的每一条命令都必须是 --check 型，且清单缺失/被污染时
 #      以非 0 退出——「门禁没跑」绝不能被报告成「门禁通过」。
 #
@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def _load_run_gates() -> ModuleType:
     # 沿用仓内惯例（test_i18n.py / test_i18n_migration.py）：scripts/ 不在包路径内，
-    # 用 spec_from_file_location 显式加载，避免 sys.path 注入被 isort 重排到 import 之前
+    # 用 spec_from_file_location 显式加载，避免 sys.path 注入被格式化工具重排到 import 之前
     spec = importlib.util.spec_from_file_location("_run_gates_probe", ROOT / "scripts" / "run_gates.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -42,22 +42,21 @@ def _load_run_gates() -> ModuleType:
 
 run_gates = _load_run_gates()
 
-# 「格式化命令」章节 bash 代码块声明的门禁条数（2026-09-20 基线：black/isort/mypy×2/注释/po/版本）。
+# 「格式化命令」章节 bash 代码块声明的门禁条数（基线：ruff×2/ty/mypy×3/注释/po/版本/脚本）。
 # 断言用 >=：章节将来增行属放宽，不应弄红本用例；减少则说明清单被截断，必须拦。
 MIN_GATE_COMMANDS = 7
 
 
 def test_extract_matches_agents_section() -> None:
-    # 真源解析：首条必须是 black 的逐字门禁命令（含显式传参），证明清单来自章节而非脚本内复制
+    # 真源解析：首条必须是 ruff 的逐字门禁命令，证明清单来自章节而非脚本内复制
     cmds = run_gates.extract_gate_commands(ROOT / "AGENTS.md")
     assert len(cmds) >= MIN_GATE_COMMANDS
-    assert cmds[0] == (
-        "python -m black --check --diff --line-length 120 --target-version py314 --target-version py315 ."
-    )
-    assert any(c.startswith("python -m isort --check-only") for c in cmds)
+    assert cmds[0] == "python -m ruff format --check ."
+    assert any(c.startswith("python -m ruff check --select") for c in cmds)
+    assert any(c == "ty check" for c in cmds)
     # 行尾注释必须被剥掉（cmd.exe 不识别 #，保留会把注释当参数）
     assert all("#" not in c for c in cmds)
-    # 围栏外的行绝不许混入：「isort 收尾清理」小节的 Remove-Item 也是 bash 围栏之外的内容
+    # 围栏外的行绝不许混入：历史「isort 收尾清理」小节的 Remove-Item 也在 bash 围栏之外
     assert not any("Remove-Item" in c or "find ." in c for c in cmds)
 
 
@@ -78,18 +77,17 @@ def test_extract_empty_when_section_renamed(tmp_path: Path) -> None:
     ("cmd", "expect_write"),
     [
         # 门禁合法形态：带检查开关
-        ("python -m black --check --diff --line-length 120 --target-version py314 --target-version py315 .", False),
-        ("python -m isort --check-only --diff --profile black --line-length 120 .", False),
+        ("python -m ruff format --check .", False),
+        ("ruff format --check .", False),
         # 写型形态：必须拦
-        ("python -m black .", True),
-        ("python -m isort .", True),
-        ("black .", True),
-        # isort 的 --profile 参数值恰为 black，按 token 扫同名会误判成「裸 black 写调用」
-        # （首版实测即此），只认结构位置后必须放行
-        ("python -m isort --check-only --profile black .", False),
-        ("python -m isort --profile black .", True),
+        ("python -m ruff format .", True),
+        ("ruff format .", True),
+        # ruff check 是只读子命令（--fix 才写盘，门禁不传），不得被 format 守卫误伤
+        ("python -m ruff check --select E9,F821,F811,I .", False),
+        ("ruff check --select I .", False),
         # 非守卫对象不受影响
         ("mypy", False),
+        ("ty check", False),
         ("python scripts/check_version.py", False),
     ],
 )
@@ -223,7 +221,7 @@ def test_run_command_propagates_nonzero_rc(tmp_path: Path) -> None:
 
 
 def test_run_command_flags_fatal_pattern_despite_zero_rc(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    # 核心不变量：isort 静默跳文件时 rc 恒 0，只认退出码即门禁假绿。
+    # 核心不变量：工具静默跳文件时 rc 恒 0，只认退出码即门禁假绿。
     # 故意打两次同一告警，顺带锁定 hits 去重（否则一条告警会被汇总成两条失败）。
     body = (
         "import sys\n"
@@ -251,7 +249,7 @@ def test_run_command_child_env_layers(tmp_path: Path, monkeypatch: pytest.Monkey
     rc, _dur, _hits = run_gates.run_command(_gate_cmd(_child_script(tmp_path, "env.py", body)), {"DLR_GATE_PROBE": "x"})
     assert rc == 0
     utf8, extra, path_head = probe.read_text(encoding="utf-8").split("|")
-    assert utf8 == "1", "GATE_CHILD_ENV 的硬默认被父环境覆盖：isort 静默跳文件的形态回来了"
+    assert utf8 == "1", "GATE_CHILD_ENV 的硬默认被父环境覆盖：静默跳文件的形态回来了"
     assert extra == "x"
     assert path_head != "<", "父环境其余变量必须继续可见，不得整体替换子进程环境"
 
@@ -324,7 +322,7 @@ def test_run_command_missing_gate_cwd_raises_not_silently_zero(tmp_path: Path, m
 # 判据：能按参数列表表达的命令一律 shell=False；拆不了的（含 shell 结构符、行首是 .bat/.cmd）
 # 退回原 shell 形态，判定口径逐字不变。两侧用例都不靠 skipif：Linux CI 与 Windows 本机跑同一份断言。
 # [历史注] 旧 shell=True 把命令交 cmd.exe /c，依赖其「首尾引号成对就剥一层」的实现细节：
-# `"C:\My Tools\venv\Scripts\python.exe" -m black ...` 能否解析取决于引号层数（venv 装在带空格
+# `"C:\My Tools\venv\Scripts\python.exe" -m ruff ...` 能否解析取决于引号层数（venv 装在带空格
 # 路径上是常态，本机实测虽未复现失败，但这条依赖本身不可复核）。
 
 
@@ -444,7 +442,7 @@ def test_ensure_utf8_streams_never_raises(monkeypatch: pytest.MonkeyPatch, strea
 
 
 def test_ensure_utf8_streams_makes_unencodable_emoji_survivable(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 2026-09-21 实测崩溃：中文 Windows（cp936）下 black **通过**时那行 `All done! ✨ 🍰 ✨`
+    # 2026-09-21 实测崩溃：中文 Windows（cp936）下工具**通过**时那行带特殊符号的输出
     # 让转发语句抛 UnicodeEncodeError，rc=1 且只剩一段 Traceback——比不跑门禁更糟。
     out = io.TextIOWrapper(io.BytesIO(), encoding="gbk", errors="strict")
     err = io.TextIOWrapper(io.BytesIO(), encoding="gbk", errors="strict")
@@ -652,13 +650,13 @@ def test_pytest_rc_semantics_table_covers_documented_codes() -> None:
 # 被判成「全仓有绑定」而漏报（check_dangling_symbols 经 iter_source_files 聚合 global_bound）。
 # 方向刻意只做「pyproject 有、清单必须也有」——反向（清单更严）是允许的保守侧。
 
-_BLACK_COMMENT_OR_REGEX_ONLY = (".pyc",)  # black 的 `\.pyc` 是文件后缀模式，不是目录名
+_BLACK_COMMENT_OR_REGEX_ONLY = (".pyc",)  # 历史工具的 `\.pyc` 是文件后缀模式，不是目录名
 _DIRNAME_OK = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 def _normalize_exclude_token(token: str) -> str:
-    # 各工具写法归一为目录名：black 用 `\.git`（正则转义）、coverage 用 `*/.git/*`、
-    # isort 用 `.git`。注意 AGENTS.md「排除目录归一化必须先剥 **/ 再剥 */」的同族坑：
+    # 各工具写法归一为目录名：ruff extend-exclude 用 `.git`、coverage 用 `*/.git/*`。
+    # 注意 AGENTS.md「排除目录归一化必须先剥 **/ 再剥 */」的同族坑：
     # 这里顺序固定为 去前缀 `**/` → 去前缀 `*/` → 去后缀 `/*`、`/**` → 去转义反斜杠。
     name = token.strip().strip("|").strip()
     for prefix in ("**/", "*/"):
@@ -671,17 +669,12 @@ def _normalize_exclude_token(token: str) -> str:
 
 
 def _pyproject_excluded_dirs() -> set[str]:
-    # 取 black exclude / isort extend_skip / coverage omit（含并行的 .coveragerc-concurrency）
+    # 取 ruff extend-exclude / coverage omit（含并行的 .coveragerc-concurrency）
     # 清单里的**目录名**，用于要求 check_annotations 的扫描面不落后于它们。
     raw = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     out: set[str] = set()
 
-    black_regex = str(raw["tool"]["black"]["exclude"])
-    for line in black_regex.splitlines():
-        line = line.split("#", 1)[0]  # 清单里的说明注释行（`# 运行期产物目录…`）不是条目
-        out.add(_normalize_exclude_token(line))
-
-    for token in raw["tool"]["isort"]["extend_skip"]:
+    for token in raw["tool"]["ruff"]["extend-exclude"]:
         out.add(_normalize_exclude_token(str(token)))
 
     for pattern in raw["tool"]["coverage"]["run"]["omit"]:
@@ -718,7 +711,7 @@ def test_check_annotations_exclude_dirs_cover_pyproject_excludes() -> None:
     assert len(required) >= 20, f"pyproject 排除清单解析异常，只归一出 {len(required)} 项: {sorted(required)}"
     missing = sorted(required - excluded)
     assert not missing, (
-        "scripts/check_annotations.py 的 EXCLUDE_DIRS 落后 pyproject 的 black/isort/coverage 清单，"
+        "scripts/check_annotations.py 的 EXCLUDE_DIRS 落后 pyproject 的 ruff/coverage 清单，"
         f"缺: {missing}（悬空符号检查会把未排除目录里的同名绑定当成全仓绑定 → 漏报）"
     )
 
@@ -772,8 +765,7 @@ def test_mypy_exclude_never_shadows_source_files() -> None:
     assert "tests/test_node_install.py" in scanned, "枚举漏掉 tests/（曾经的 node 失明家族不在判定面）"
 
     shadowed = [(pattern, path) for pattern in excludes for path in scanned if re.search(pattern, path)]
-    assert (
-        not shadowed
-    ), "[tool.mypy].exclude 出现子串命中源文件的裸名形态（无参 mypy 将静默漏查这些文件）: " + "; ".join(
-        f"{pattern!r} 命中 {path}" for pattern, path in shadowed[:10]
+    assert not shadowed, (
+        "[tool.mypy].exclude 出现子串命中源文件的裸名形态（无参 mypy 将静默漏查这些文件）: "
+        + "; ".join(f"{pattern!r} 命中 {path}" for pattern, path in shadowed[:10])
     )

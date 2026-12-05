@@ -182,7 +182,7 @@ def _route(app: Starlette, methods: list[str], path: str) -> Callable[[Callable[
                 except ValueError as exc:
                     raise HTTPException(status_code=422, detail=str(exc))
             for qname in query_names:
-                default, lo, hi = _QUERY_DEFAULTS.get(handler.__name__, {}).get(qname, ("", None, None))
+                default, lo, hi = _QUERY_DEFAULTS.get(getattr(handler, "__name__", ""), {}).get(qname, ("", None, None))
                 raw = request.query_params.get(qname)
                 if raw is None or raw == "":
                     value: object = default

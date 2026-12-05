@@ -12,7 +12,14 @@ import pytest
 
 import src.ttwid as ttwid_module
 from src.cookie_cache import clear as clear_cookie_cache
-from src.ttwid import _app_root, _cached_ttwid, _fetch_ttwid, _read_config_ttwid, get_ttwid, warmup_ttwid
+from src.ttwid import (
+    _app_root,
+    _cached_ttwid,
+    _fetch_ttwid,
+    _read_config_ttwid,
+    get_ttwid,
+    warmup_ttwid,
+)
 
 
 @pytest.fixture(autouse=True)

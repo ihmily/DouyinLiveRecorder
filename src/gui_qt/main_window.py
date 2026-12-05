@@ -64,7 +64,12 @@ from src.ui_scale import (
 
 # 主题 ID 与「跟随系统」的判定复用 src/ui_theme（config.ini [GUI] gui_theme 的读写事实源），
 # 显示名用本包自己的 THEME_LABELS，避免窗口层反向依赖共享层的展示文案。
-from src.ui_theme import THEME_IDS, detect_system_appearance, load_theme_preference, save_theme_preference
+from src.ui_theme import (
+    THEME_IDS,
+    detect_system_appearance,
+    load_theme_preference,
+    save_theme_preference,
+)
 from src.web_config import parse_url_config, update_config_line
 
 from . import theme as theme_module
@@ -82,10 +87,22 @@ from .pages.runlog import LogsPage
 from .quality_monitor import QualityMonitor
 from .recorder import RecorderController
 from .settings_dialog import AdvancedSettingsDialog
-from .shared import config_change_verdict, normalize_editor_text, read_config_snapshot, save_text_to_file
+from .shared import (
+    config_change_verdict,
+    normalize_editor_text,
+    read_config_snapshot,
+    save_text_to_file,
+)
 from .theme import FOLLOW_SYSTEM_ID, THEME_LABELS, palette
 from .tray import TrayIcon
-from .widgets import ArrowComboBox, StatusDot, Toast, action_button, connect_click, nav_button
+from .widgets import (
+    ArrowComboBox,
+    StatusDot,
+    Toast,
+    action_button,
+    connect_click,
+    nav_button,
+)
 
 # 周期链间隔（毫秒）：与旧版逐值对齐（日志 200 / 状态 3s 有录制、10s 空闲 / 弹幕 1s）。
 _LOG_FLUSH_INTERVAL = 200

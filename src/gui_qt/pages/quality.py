@@ -10,14 +10,28 @@ from __future__ import annotations
 from typing import Callable
 
 from PySide6.QtGui import QColor, QFont, QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QHBoxLayout, QHeaderView, QLabel, QTableView, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
+)
 
 import i18n
 from src.ui_i18n import T, set_text
 
 from ..quality_monitor import QualityMonitor
 from ..theme import Palette
-from ..widgets import Card, EmptyState, StatTile, action_button, card_layout, connect_click
+from ..widgets import (
+    Card,
+    EmptyState,
+    StatTile,
+    action_button,
+    card_layout,
+    connect_click,
+)
 
 # 列数与 _headers() 的标签个数必须相等：多出来的列会被 QStandardItemModel 静默丢弃
 _COLUMN_COUNT: int = 6

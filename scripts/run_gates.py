@@ -5,27 +5,27 @@
 #
 # 核心机制：命令清单**不在本脚本内复制**，而是运行时从 AGENTS.md 对应章节的 bash 代码块逐字
 #           解析。该章节是门禁命令的唯一事实源；另写一份清单就制造并行事实源，章节更新后门禁
-#           会静默漂移。解析以 ` ```bash ` 围栏为硬边界：围栏外的行（如「isort 收尾清理」小节的
-#           PowerShell `Get-ChildItem ... | Remove-Item`）即使含管道也绝不参与。
+#           会静默漂移。解析以 ` ```bash ` 围栏为硬边界：围栏外的行（如历史「isort 收尾清理」
+#           小节的 PowerShell `Get-ChildItem ... | Remove-Item`）即使含管道也绝不参与。
 #
 # 控制约定（对齐 AGENTS.md「格式化命令」章节）：
-#   - `black .` / `isort .`（不带 --check）是写操作，永不进入本回路：解析时兜底拦截，即便章节
+#   - `ruff format .`（不带 --check）是写操作，永不进入本回路：解析时兜底拦截，即便章节
 #     代码块被误加入写型命令，本地门禁也不会改动手里的未提交文件。
 #   - `mypy` 不带路径参数，检查范围取 pyproject [tool.mypy].files（收窄仅用于排障）；
 #     `mypy --platform linux` 属条件增跑，此处照单执行，不做智能判断。
 #   - 门禁块行首的 `NAME=value ` 前缀按 bash 语义解析为**子进程环境变量**后从命令行剥掉
 #     （cmd.exe 不认这种前缀，直送会被当成参数）。PYTHONUTF8=1 另有一份硬默认，见 GATE_CHILD_ENV。
-#   - 子进程 stderr 命中 FATAL_STDERR_PATTERNS 即判失败，即使 rc=0——isort 的「Unable to parse
+#   - 子进程 stderr 命中 FATAL_STDERR_PATTERNS 即判失败，即使 rc=0——旧版工具曾以「Unable to parse
 #     file」走 UserWarning 通道、rc 恒 0，只认退出码就是门禁假绿。
 #   - **本进程自己的** stdout/stderr 也必须是 UTF-8：两路输出最终都落在本进程 stdout 上，中文
-#     Windows（cp936）下 black 成功行的 `✨` 会让那次写入抛 UnicodeEncodeError 而炸掉门禁进程。
+#     Windows（cp936）下工具成功行里的特殊符号会让那次写入抛 UnicodeEncodeError 而炸掉门禁进程。
 #   - 执行形态：能按参数列表表达的命令走 shell=False（见 build_gate_argv），只有含 shell 结构符、
 #     或行首要执行 .bat/.cmd 时才退回 shell=True 字符串形态；清单事实源与判定口径均不变。
 #
 # 用法：
 #   python scripts/run_gates.py                          # 全量门禁（在仓库根目录执行）
 #   python scripts/run_gates.py --list                   # 只列出解析到的命令，不执行
-#   python scripts/run_gates.py --only mypy --only black # 收窄排障：子串匹配，参数形式不变
+#   python scripts/run_gates.py --only mypy --only ruff # 收窄排障：子串匹配，参数形式不变
 #   python scripts/run_gates.py --keep-going             # 失败后续跑剩余门禁，最后汇总
 #
 # 退出码：0 全部通过；1 至少一条门禁失败（门禁变红）；2 清单来源缺失/为空/含写型命令
@@ -56,19 +56,19 @@ ROOT = Path(__file__).resolve().parent.parent
 SECTION_PREFIX = "## 格式化命令"
 FENCE_LANG = "```bash"
 
-# 写型格式化命令兜底拦截（AGENTS.md 约定：black/isort 不带检查开关会改写文件，
-# 不得进入门禁回路）。按「模块词 + 缺检查开关」判定，而不是匹配整条命令字面量，
+# 写型格式化命令兜底拦截（AGENTS.md 约定：格式化工具不带检查开关会改写文件，
+# 不得进入门禁回路）。按「模块词 + 子命令 + 缺检查开关」判定，而不是匹配整条命令字面量，
 # 避免将来给命令加公共参数（如 --extend-exclude）时判定失效。
-# 开关集合必须按各工具实际 CLI 写全：isort 的检查开关是 `--check-only`，没有 `--check`
-# （首版只写 --check 导致门禁自带的 isort 行被自己拦下，rc=2）。black 只认 `--check`：
-# --check-ast / --check-lines 不参与「是否写盘」判定，列入会抬高拦截阈值造成漏拦。
+# ruff 的写盘面只在 `ruff format` 子命令：`ruff check` 默认只读（--fix 才写，门禁不带），
+# 故守卫键写成 "ruff format" 两词形态；`ruff format --check` 才安全。
+# [历史注] 原 black/isort 守卫：black 只认 --check、isort 只认 --check-only（无 --check，
+# 首版误用致自身被拦 rc=2）；2026-12-06 迁 ruff 后两者已不在门禁，保留本注防止回退误判。
 WRITE_GUARD: dict[str, tuple[str, ...]] = {
-    "black": ("--check",),
-    "isort": ("--check-only",),
+    "ruff format": ("--check",),
 }
 
 # 子进程环境的硬默认。
-# isort 用**平台默认编码**读源文件：GBK locale 下含中文注释的文件会抛
+# 旧版导入排序工具用**平台默认编码**读源文件：GBK locale 下含中文注释的文件会抛
 # UnicodeEncodeError → 只发一条 UserWarning「Unable to parse file」就跳过、rc 仍为 0，
 # 于是门禁在本地全绿却根本没查这些文件（被跳过的个数随仓库内容漂移，核对命令见 AGENTS.md）。
 # PYTHONUTF8=1 强制 UTF-8 读写，等价于 `-X utf8`，跨平台一致。
@@ -82,18 +82,18 @@ GATE_CHILD_ENV: dict[str, str] = {"PYTHONUTF8": "1"}
 # "Gate pytest warnings summary" 步骤与下方 gate_pytest_warnings_summary() 单独承担；
 # 该兜底回路自己也接管 pytest 的 stderr 并按本清单判定（rc=0 命中即失败）。
 FATAL_STDERR_PATTERNS: tuple[str, ...] = (
-    "Unable to parse file",  # isort/black：编码或解析失败的静默跳过（UserWarning，rc=0）
+    "Unable to parse file",  # 旧版格式/排序工具：编码或解析失败的静默跳过（UserWarning，rc=0）
 )
 
 # bash 风格的行首环境变量前缀：`NAME=value` 后必须跟空白，且值不含空格（门禁命令均为如此）
 _ENV_PREFIX_PATTERN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(\S*)\s+")
 
 # —— 有界执行 ——————————————————————————————————————————
-# 三条子进程回路都必须带 timeout：门禁工具挂住（mypy 卡在某个文件、black 撞上缓存锁、
+# 三条子进程回路都必须带 timeout：门禁工具挂住（mypy 卡在某个文件、格式化工具撞上缓存锁、
 # 探测子进程起不来）时 run_gates 会一路阻塞到 CI job 超时，那份红里**没有任何一条门禁的结论**。
 # 超时统一按本文件头已有的 rc=2 档收口（「没跑」而非「跑过」）：
 # 既不得退 0（假绿），也不得退 1（那会把「工具挂住」报成「代码不合格」，指错排障方向）。
-GATE_CHILD_TIMEOUT_SECONDS = 900.0  # 单条门禁：全仓 mypy/black 的慢机器量级 × 余量，仍远小于 job 超时
+GATE_CHILD_TIMEOUT_SECONDS = 900.0  # 单条门禁：全仓 mypy/格式化的慢机器量级 × 余量，仍远小于 job 超时
 GATE_KILL_GRACE_SECONDS = 30.0  # 超时后 kill 的收尾宽限；仍不退出就放弃等待并按「没跑成」出结论
 GATE_READER_JOIN_SECONDS = 30.0  # stderr 读线程的收束宽限；它也必须**有界**，否则读端成了新的无界阻塞点
 PROBE_TIMEOUT_SECONDS = 60.0  # check_executables 的 `python -c importlib.util.find_spec` 探测
@@ -117,7 +117,7 @@ _BATCH_SUFFIXES: tuple[str, ...] = (".bat", ".cmd")
 def ensure_utf8_streams() -> None:
     # 把**本进程**的 stdout/stderr 也换成 UTF-8：是那套语义的另一半，只钉子进程仍会失效。
     # GATE_CHILD_ENV 只管得到子进程，而两路输出最终都落在**本进程 stdout** 上——run_command
-    # 逐行读子进程 stderr 再写 sys.stdout，black 成功行的 `All done! ✨ 🍰 ✨` 则走子进程 stdout
+    # 逐行读子进程 stderr 再写 sys.stdout，工具的成功行则走子进程 stdout
     # 的直接继承写入。中文 Windows 的 cp936 编不出 U+2728 → UnicodeEncodeError 炸掉门禁自身，
     # 表象是「rc=1 且只剩一段 Traceback」，而触发它的那条门禁其实是**通过**的。
     #
@@ -181,7 +181,7 @@ def _diagnose_empty_source(agents_path: Path) -> str:
         hint = ""
         if similar:
             hint = f"（发现近似标题: {similar}）"
-        return f"未找到以 {SECTION_PREFIX!r} 开头的章节{hint}。" f"请检查 AGENTS.md 是否存在以 ## 格式化命令 开头的章节"
+        return f"未找到以 {SECTION_PREFIX!r} 开头的章节{hint}。请检查 AGENTS.md 是否存在以 ## 格式化命令 开头的章节"
     block = _first_fenced_block(lines[span[0] : span[1]])
     if not block:
         return f"章节 {SECTION_PREFIX!r} 内未找到 ```bash 代码块"
@@ -229,8 +229,8 @@ def _strip_trailing_comment(line: str) -> str:
 def _section_span(lines: list[str]) -> tuple[int, int] | None:
     # 定位「格式化命令」章节正文区间 [start, end)。
     # 章节到下一个**同级**二级标题前结束：startswith("## ") 对 "### " 为 False（第三字符
-    # 不是空格），故「basedpyright」/「isort 收尾清理」两个子小节会留在章节体内；但它们的
-    # 命令分在 ```powershell / ```bash 围栏里——「isort 收尾」那个也是 bash 围栏且含 rm 型
+    # 不是空格），故「basedpyright」等子小节会留在章节体内；但它们的
+    # 命令分在 ```powershell / ```bash 围栏里——只取第一个 bash 块，
     # 清理命令，靠「只取第一个 bash 块」拦截，不得改成「扫描全章节所有 bash 块」。
     for i, line in enumerate(lines):
         if line.startswith(SECTION_PREFIX):
@@ -261,28 +261,29 @@ def _first_fenced_block(section: list[str]) -> list[str]:
 
 
 def is_write_command(cmd: str) -> bool:
-    # 判定 black / isort 是否处于写模式（未显式传 --check / --check-only）。
-    # 模块名只从两种位置识别：`python -m <module>` 的 <module>，或脚本名（argv[0] 的 basename）。
-    # 不能扫描全部 token 判同名：isort 的门禁写法 `--profile black` 里的参数值 black
-    # 会被误判成「裸 black 调用」（首版实测即此坑），故只认结构位置，不认任意 token。
+    # 判定格式化工具是否处于写模式（ruff format 未显式传 --check 即改写文件）。
+    # 命令起点只从两种位置识别：`python -m <module>` 的 <module>，或裸命令的 argv[0]。
+    # 不能扫描全部 token 判同名：`ruff check --select I` 里的 token 不该触发 format 守卫，
+    # 故只认结构位置起的多词键，不认任意 token。
     try:
         argv = shlex.split(cmd.replace("\\", "/"))
     except ValueError:
         return False
-    targets = set(WRITE_GUARD)
-    module_pos: int | None = None
-    if argv:
-        script = Path(argv[0]).name
-        if script in ("python", "python3", "py") and len(argv) >= 2 and argv[1] == "-m":
-            module_pos = 2
-        elif script in targets:
-            module_pos = 0
-    if module_pos is None or module_pos >= len(argv) or argv[module_pos] not in targets:
+    if not argv:
         return False
-    check_flags = WRITE_GUARD[argv[module_pos]]
-    rest = argv[module_pos + 1 :]
-    # 精确匹配：`--check` 或 `--check=...`（工具未来改带值开关时不至于漏判）
-    return not any(any(tok == f or tok.startswith(f + "=") for f in check_flags) for tok in rest)
+    script = Path(argv[0]).name
+    if script in ("python", "python3", "py") and len(argv) >= 2 and argv[1] == "-m":
+        start = 2
+    else:
+        start = 0
+    for key, check_flags in WRITE_GUARD.items():
+        words = key.split()
+        if argv[start : start + len(words)] != words:
+            continue
+        rest = argv[start + len(words) :]
+        # 精确匹配：`--check` 或 `--check=...`（工具未来改带值开关时不至于漏判）
+        return not any(any(tok == f or tok.startswith(f + "=") for f in check_flags) for tok in rest)
+    return False
 
 
 def run_command(cmd: str, extra_env: dict[str, str] | None = None) -> tuple[int, float, list[str]]:
@@ -294,7 +295,7 @@ def run_command(cmd: str, extra_env: dict[str, str] | None = None) -> tuple[int,
     #             gate_pytest_warnings_summary() 显式 PIPE 单独接管（可复核判据：
     #             grep -n "stdout=" scripts/run_gates.py → run_command 内无、该函数内有）。
     #   stderr —— 逐行**边转发边扫描**（stdout=sys.stdout）：既不能吞掉（人要看），也不能只看 rc
-    #             ——isort 跳过文件时 rc=0（实测告警确实落在 stderr）。
+    #             ——旧版排序工具跳过文件时 rc=0（实测告警确实落在 stderr）。
     # 退出码：rc != 0 一律判失败（由 main() 的 `if rc == 0 and not hits:` 收口），--keep-going
     #         只控制「是否继续跑后续命令」，不影响该判定。
     #         **保留值** GATE_TIMEOUT_RC(124)：它不表示「工具查出了
@@ -624,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     # 兜底拦截：写型格式化命令绝不允许进入回路，宁可拒绝执行也不改动工作区
     unsafe = [c for c in cmds if is_write_command(c)]
     if unsafe:
-        print("ERROR: 门禁清单中出现写型格式化命令（black/isort 未带 --check）:", file=sys.stderr)
+        print("ERROR: 门禁清单中出现写型格式化命令（ruff format 未带 --check）:", file=sys.stderr)
         for c in unsafe:
             print(f"  {c}", file=sys.stderr)
         return 2

@@ -1208,7 +1208,7 @@ class TestJsPinTable:
     # ①：上面两条只锁「表 == 硬编码 5 项」与「表里的键都有文件」，
     # 缺的是**反方向**——「目录里的每个 .js 都在表里」。缺了它，新增（或被投放）第 6 个
     # 签名脚本时 _check_js_hash 会走「未登记」分支静默放行，AGENTS 第③类钉定面悄悄缩小，
-    # 而 black / isort / mypy / pytest 全绿。本用例即那条缺失的锁。
+    # 而 ruff / ty / mypy / pytest 全绿。本用例即那条缺失的锁。
     def test_every_executable_js_is_pinned(self) -> None:
         js_dir = Path(__file__).resolve().parents[1] / "src" / "javascript"
         if not js_dir.is_dir():  # pragma: no cover - 冻结包内可能不含源码
@@ -1221,7 +1221,7 @@ class TestJsPinTable:
         assert on_disk == pinned, f"盘上 *.js={on_disk} 与钉定表={pinned} 不一致（未登记的脚本=不校验的脚本）"
 
     # 上面三条锁的都是「有没有登记」，本条补的是「登记值对不对」——第③类钉定面的真正自证。
-    # 缺它的后果链实测过一遍：内容漂移（尾字节 / 行尾形态 / 被回退的旧副本）时 black / isort /
+    # 缺它的后果链实测过一遍：内容漂移（尾字节 / 行尾形态 / 被回退的旧副本）时 ruff / ty /
     # mypy / pytest 四面全绿，运行期只退化成一条「与钉定值不符」告警；而 DLR_JS_STRICT_HASH=1
     # 下 _check_js_hash 抛 RuntimeError，再被 trace_error_decorator 吞成 {"is_live": False}——
     # 整条签名链被伪装成「主播未开播」而不是报错。
@@ -1356,7 +1356,6 @@ class TestDecodeErrorsNeverEscape:
 # CODE_REVIEW_2026-11-04 S-01：跨源剥头依赖 utils.is_credential_key，
 # 漏判会「凭据随 302 外带」，误判会「剥掉同源 CDN 跳转所需的普通头」。
 class TestCrossOriginCredentialKeys:
-
     @pytest.mark.parametrize(
         "name",
         [

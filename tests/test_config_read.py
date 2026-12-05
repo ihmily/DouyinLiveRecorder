@@ -26,7 +26,11 @@ from pytest import MonkeyPatch
 
 import main  # noqa: E402  (config_read 不依赖 main，但本文件要核对 main 的模块级解析器接线)
 from src import config_read
-from src.config_read import find_duplicate_options, tolerant_config_parser, warn_duplicate_options
+from src.config_read import (
+    find_duplicate_options,
+    tolerant_config_parser,
+    warn_duplicate_options,
+)
 
 # 一份「同节内重复 + 注释里出现同名键 + 跨节同名键」三态并存的样本：
 # 第 4 行与第 7 行是 [录制设置] 内的真重复；第 6 行是注释（不得误报）；

@@ -1,12 +1,12 @@
-# pre-commit hooks — 自动化 AGENTS.md 核心门禁（black / isort / mypy）
+# pre-commit hooks — 自动化 AGENTS.md 核心门禁（ruff / ty / mypy）
 # [2026-10-02 扩展] 同日追加仓库级门禁 hook：check_annotations / compile_po --check /
 # check_version / check_runtime_pins / check_skill_agents_consistency（与 AGENTS.md
 # 「格式化命令（门禁唯一基准）」后 5 行同源），
-# 同一目录下的 black / isort / mypy 行不再重复。回归锁：tests/test_pre_commit_config.py
+# 同一目录下的 ruff / ty / mypy 行不再重复。回归锁：tests/test_pre_commit_config.py
 # 将 AGENTS.md 章节清单与本文件的 hook entry 两侧同时钉住，任一边新增而另一边缺失即红。
 # 安装: pip install pre-commit && pre-commit install
 # 手动全量跑: pre-commit run --all-files
-# 一次性本地门禁入口：python scripts/run_gates.py（与本章 hook 互斥使用，避免 black/isort/mypy 跑两遍）
+# 一次性本地门禁入口：python scripts/run_gates.py（与本章 hook 互斥使用，避免 ruff/ty/mypy 跑两遍）
 # 工具配置（line-length / target-version / exclude 等）统一读 pyproject.toml，此处不重复。
 
 default_language_version:
@@ -18,7 +18,7 @@ repos:
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
-        # 排除生成物 / 运行期目录，与 pyproject [tool.black].exclude 同源
+        # 排除生成物 / 运行期目录，与 pyproject [tool.ruff].extend-exclude 同源
         exclude: ^(node/|ffmpeg/|downloads/|logs/|\.venv/|__pycache__/|.*\.egg-info/)
       - id: end-of-file-fixer
         exclude: ^(node/|ffmpeg/|downloads/|logs/|\.venv/|__pycache__/|.*\.egg-info/)
@@ -27,26 +27,17 @@ repos:
       - id: check-added-large-files
         args: ['--maxkb=1024']
 
-  # ── Black（代码格式化）──
-  - repo: https://github.com/psf/black-pre-commit-mirror
-    # rev 必须与 ci.yml consts 的 black_version 同值（现 26.10.1）：
-    # hook 自带独立环境，rev 不同 = 本地提交用另一版 black 重排、CI 用又一版判定，
-    # 会出现「pre-commit 改完 CI 仍红」的互擦（2026-10-17 三面收敛，原 rev 25.9.0）。
-    rev: 26.10.1
+  # ── Ruff（格式 + 导入排序 + 确定性 lint）──
+  # 2026-12-06 接管原 black + isort：rev 必须与 ci.yml consts 的 ruff_version 同值（现 0.17.6），
+  # hook 自带独立环境，rev 不同 = 本地提交用另一版重排、CI 用又一版判定（原三面收敛教训）。
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
     hooks:
-      - id: black
-        # pyproject [tool.black] 提供 line-length / target-version；
-        # pre-commit 显式传路径时 pyproject 的 exclude 可能不生效（Windows 反斜杠），
-        # 故在此重复 typings / standalone 排除（与 pyproject 同源）。
-        exclude: ^(typings/|scripts/douyin_live_recorder_standalone\.py$)
-
-  # ── isort（导入排序）──
-  - repo: https://github.com/PyCQA/isort
-    # 同 black：rev 与 ci.yml 的 isort_version（9.0.2）同值，原 6.1.0 是第三套版本。
-    rev: 9.0.2
-    hooks:
-      - id: isort
-        # pyproject [tool.isort] 提供 profile / line_length / known_first_party / extend_skip
+      - id: ruff
+        # pyproject [tool.ruff.lint] 提供 select（E9/F821/F811/I）与 per-file-ignores
+      - id: ruff-format
+        # pyproject [tool.ruff] 提供 include（*.py/pyi）/ line-length / extend-exclude，
+        # Markdown 代码块不参与（原 black 与 isort 已移除）
 
   # ── mypy（静态类型检查）──
   # 使用 system Python 以消费项目 venv 已安装的第三方包；
@@ -60,6 +51,15 @@ repos:
       - id: mypy
         name: mypy
         entry: mypy
+        language: system
+        types: [python]
+        require_serial: true
+        pass_filenames: false
+      # ty 与 mypy 同构：裸命令 + 不传路径（范围取 pyproject [tool.ty]），
+      # 逐行 ty: ignore 带理由抑制，CI 与本地同口径。
+      - id: ty
+        name: ty (type check)
+        entry: ty check
         language: system
         types: [python]
         require_serial: true

@@ -433,7 +433,7 @@ def _log_guarded_exception(e: Exception, func: Callable[..., object], fallback_t
                 "JS 执行环境异常（Node.js 缺失或签名脚本执行失败）: 类型: {type_name}, {masked} in function {func_name}",
                 type_name=type(e).__name__,
                 masked=mask_credentials(str(e)),
-                func_name=func.__name__,
+                func_name=getattr(func, "__name__", repr(func)),
             )
         )
         return
@@ -444,7 +444,7 @@ def _log_guarded_exception(e: Exception, func: Callable[..., object], fallback_t
     # 兜住未来新路径。先拼到变量再传 logger——直接把 f-string 传进 logger 会触发「翻译在查表前完成」
     # 的形态锁（tests/test_regression_danmaku.py）。
     error_info = (
-        f"message: type: {type(e).__name__}, {mask_credentials(str(e))} in function {func.__name__}"
+        f"message: type: {type(e).__name__}, {mask_credentials(str(e))} in function {getattr(func, '__name__', repr(func))}"
         f" at line: {error_line}, fallback type: {fallback_type_name}"
     )
     logger.error(error_info)

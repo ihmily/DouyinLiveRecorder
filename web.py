@@ -376,7 +376,12 @@ def main() -> None:
     tray = None
     qt_owns_main_thread = False
     if web_cfg.get("web_minimize_to_tray", True):
-        from src.ui_icons import WEB_ICON_KEY, WEB_SECTION, current_icon_path, load_icon_preference
+        from src.ui_icons import (
+            WEB_ICON_KEY,
+            WEB_SECTION,
+            current_icon_path,
+            load_icon_preference,
+        )
         from src.web_tray import WebConsoleTray
 
         # 图标在入口层解析好再传给托盘：app_root 由 config.ini 反推两级（与 GUI 侧同一目录约定），

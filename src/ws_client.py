@@ -19,6 +19,7 @@ import time
 from typing import Awaitable, Callable, Optional, Union, cast
 
 import websockets
+from websockets.asyncio.client import ClientConnection
 
 import i18n
 
@@ -124,7 +125,9 @@ def _default_ssl_context(url: str) -> Optional[ssl.SSLContext]:
 # 判断连接是否仍可用于发送（该第二道防线）：websockets 的协议对象带 `state`，
 # 连接关闭后即便引用未清空也不会是 OPEN。桩对象/旧版本没有 state 时返回 True（乐观放行），
 # 保持既有打桩用例的行为不变。形参用 object 注解：本函数只经 getattr 取 state，而
-# `websockets.WebSocketClientProtocol` 在不同版本下是否导出并不一致。
+# websockets 的协议对象类型在 13→14 迁移过（WebSocketClientProtocol → ClientConnection），
+# 按 object 取值可兼容新旧版本与测试桩，不依赖具体类型是否导出。
+# [历史注] 原注写「不同版本下是否导出并不一致」已被证伪：14+ 顶层别名仍在但弃用。
 def _conn_is_open(ws: object) -> bool:
     state = getattr(ws, "state", None)
     if state is None:
@@ -174,7 +177,10 @@ class WsClient:
         # 默认 wss 用宽松 SECLEVEL=1 context；可被 ssl_context 覆盖
         self._ssl_context = ssl_context if ssl_context is not None else _default_ssl_context(url)
 
-        self._ws: Optional["websockets.WebSocketClientProtocol"] = None  # type: ignore[name-defined]
+        # WebSocketClientProtocol 是 websockets 13 及以前的旧名，14+ 已迁到 asyncio.client.ClientConnection
+        # 并标记弃用（顶层别名仍在但触发 DeprecationWarning，ty 的 stub 直接不认）；项目下限 14.0，
+        # 故注解钉新路径，与 websockets.connect() 实际返回的对象类型一致。
+        self._ws: Optional[ClientConnection] = None
         self._stopped = False
         self._reconnect_count = 0
         # 连接存活多久才算「健康」、可重置重连计数（见 _HEALTHY_CONNECTION_FACTOR）

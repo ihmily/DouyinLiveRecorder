@@ -29,7 +29,7 @@
 
 **Step 4 — 反向提醒**
 
-确认是假阳性后，提醒自己**不要**按错误结论去改代码——在本仓，把无括号写法改成带括号反而过不了 `black --check`。
+确认是假阳性后，提醒自己**不要**按错误结论去改代码——在本仓，把无括号写法改成带括号反而过不了 `ruff format --check`。
 
 ## 高发案例：PEP 758 无括号多异常
 
@@ -48,7 +48,7 @@ except configparser.NoSectionError, configparser.NoOptionError:
 ### 本仓处置口径
 
 - 用上面的 Step 1 实测裁定。编译通过即为假阳性，剔除结论，不改代码。
-- **在本仓不要**把无括号写法改成带括号：`black 26.x` 稳定风格会把能放进一行的 `except (A, B):` 改写回无括号形式，加括号反而过不了 `black --check`。
+- **在本仓不要**把无括号写法改成带括号：Ruff 稳定风格会把能放进一行的 `except (A, B):` 改写回无括号形式，加括号反而过不了 `ruff format --check`。
 - `AGENTS.md` 的「except 多异常写法（PEP 758）」条目是权威说明；测试侧同样要求新代码写 `except A, B:`（见 `testing-conventions.md` 第 9 节）。
 
 ### 已知盲点

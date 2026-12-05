@@ -32,7 +32,12 @@ import i18n
 from src.logger import child_process_env
 from src.utils import mask_credentials
 
-from .shared import ANSI_ESCAPE_PATTERN, STOP_REUSE_JOIN_SECONDS, cleanup_process_tree, send_ctrl_break_to_child
+from .shared import (
+    ANSI_ESCAPE_PATTERN,
+    STOP_REUSE_JOIN_SECONDS,
+    cleanup_process_tree,
+    send_ctrl_break_to_child,
+)
 
 # 读线程的批次大小：10 行一批入队再做一次跨线程投递。ffmpeg 报错时单行突发很密（实测一串
 # 能连绵 200+ 行警告），逐行 emit 会让主线程事件队列积压；批量后 UI 侧每 200ms 只做一次
@@ -122,7 +127,7 @@ class RecorderController(QObject):
                 messages.extend(item)  # type: ignore[arg-type]
             else:
                 ended = True
-                ended_session = int(item[0]) if item[0] is not None else None  # type: ignore[index]
+                ended_session = int(item[0]) if item[0] is not None else None  # type: ignore[index]  # ty: ignore[not-subscriptable] - 已判型容器替身
         with self._read_queue_lock:
             self._read_has_data = False
         return messages, ended, ended_session

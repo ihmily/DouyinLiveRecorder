@@ -106,7 +106,7 @@ def _version_tuple(value: str) -> tuple[int, ...]:
 
 def _spec_allows(spec: str, version: str) -> bool:
     # 只认本仓会用到的 >= <= == != < > 片段；出现无法判定的形态一律断言失败，不许静默放行。
-    # 自己写迷你求值器而非引第三方：这条判据要能在只装 black/isort 的 static 环境里也跑得起来。
+    # 自己写迷你求值器而非引第三方：这条判据要能在只装 ruff/ty 的 static 环境里也跑得起来。
     target = _version_tuple(version)
     allowed = True
     for raw in spec.split(","):
@@ -149,10 +149,12 @@ def test_pyproject_declares_both_python_and_node_versions() -> None:
         assert f"Programming Language :: Python :: {version}" in classifiers, f"classifiers 缺 Python {version}"
 
 
-def test_formatter_targets_both_but_type_check_stays_on_minimum() -> None:
+def test_formatter_targets_minimum_but_type_check_stays_on_minimum() -> None:
     tool = cast("dict[str, Any]", _pyproject()["tool"])
-    targets = [str(item) for item in cast("list[Any]", tool["black"]["target-version"])]
-    assert "py314" in targets and "py315" in targets, "black 目标版本必须同时钉住下限与上限"
+    # [2026-12-06] Ruff 单 target py314（按最低公共特性集排版），取代原 black 双目标
+    # py314/py315——后者靠「black 按最低公共集排版」保证输出与只写 py314 逐字相同，
+    # 故收敛成单值不丢 3.15 兼容性；3.15 语义仍由 CI 追加一趟 mypy 覆盖。
+    assert tool["ruff"]["target-version"] == "py314", "ruff 目标版本必须钉在最低支持版本"
     # 类型检查继续按**最低**支持版本裁决：改成 3.15 等于放弃 3.14 语义面；3.15 由 CI 追加一趟 mypy 覆盖。
     assert tool["mypy"]["python_version"] == "3.14", "mypy 基准版本被抬走会丢掉 3.14 的类型语义"
     assert tool["basedpyright"]["pythonVersion"] == "3.14", "basedpyright 基准版本被抬走会丢掉 3.14 的类型语义"
@@ -199,9 +201,10 @@ def test_ci_constants_and_matrices_cover_both_ends() -> None:
 
 def test_ci_static_and_type_checks_exercise_python_315() -> None:
     static_runs = _step_runs(_job(CI_FILE, "static"))
-    assert (
-        "--target-version py314" in static_runs and "--target-version py315" in static_runs
-    ), "static 的 black 必须显式传两个目标版本（门禁约定不隐式继承 pyproject）"
+    # Ruff 的 target-version 只写在 pyproject（单最低线 3.14），CI 显式跑门禁块命令不重述参数；
+    # 3.15 的语义覆盖由下方 typecheck job 的 `mypy --python-version 3.15` 承担。
+    assert "ruff format --check" in static_runs, "static 缺 ruff 格式门禁"
+    assert "ty check" in static_runs, "static 缺 ty 类型门禁"
     typecheck_runs = _step_runs(_job(CI_FILE, "typecheck"))
     assert "--python-version 3.15" in typecheck_runs, "缺 3.15 语义的 mypy 复核趟"
     assert re.search(r"(?m)^\s*mypy\s*$", typecheck_runs), "最低版本基准趟（无参 mypy）不可被顶掉"

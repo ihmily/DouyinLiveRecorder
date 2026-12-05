@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def _load_checker() -> ModuleType:
     # 沿用仓内惯例（test_run_gates.py / test_i18n.py）：scripts/ 不在包路径内，用
-    # spec_from_file_location 显式加载，避免 sys.path 注入被 isort 重排到 import 之前
+    # spec_from_file_location 显式加载，避免 sys.path 注入被格式化工具重排到 import 之前
     spec = importlib.util.spec_from_file_location(
         "_skill_consistency_probe", ROOT / "scripts" / "check_skill_agents_consistency.py"
     )

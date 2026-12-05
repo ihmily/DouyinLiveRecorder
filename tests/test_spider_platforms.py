@@ -44,7 +44,7 @@ def _pin_identity_translation() -> Iterator[None]:
             text = text.replace("{" + key + "}", str(value))
         return text
 
-    i18n_mod.tr = _identity
+    i18n_mod.tr = _identity  # ty: ignore[invalid-assignment] - 测试替身赋值
     yield
     i18n_mod.tr = original_tr
 

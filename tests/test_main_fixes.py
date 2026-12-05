@@ -384,7 +384,7 @@ class TestFlvGetConfirm:
         def _raise_stream(method: Any, url: Any, **_kw: Any) -> None:
             raise OSError("timeout")
 
-        client.stream = _raise_stream  # type: ignore[method-assign,assignment]
+        client.stream = _raise_stream  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
         with patch("src.stream_select.httpx.Client", return_value=client):
             ok = main_mod._validate_stream_url("http://al.flv.huya.com/src/x.flv")
         assert ok is True

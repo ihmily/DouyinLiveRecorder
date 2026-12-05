@@ -1329,7 +1329,7 @@ def _app_root() -> str:
 
 **统一策略**：
 
-- `setup` job 集中声明**共享常量**（Python 版本矩阵 / Node 版本 / black / isort / mypy 固定版本号）并执行路径过滤，常量输出至 job outputs 供各 job 与 `strategy.matrix` 引用（matrix 无法引用 env 上下文），是全工作流的单一事实源；
+- `setup` job 集中声明**共享常量**（Python 版本矩阵 / Node 版本 / ruff / ty / mypy 固定版本号）并执行路径过滤，常量输出至 job outputs 供各 job 与 `strategy.matrix` 引用（matrix 无法引用 env 上下文），是全工作流的单一事实源；
 - **actions 大版本统一 v7**（`checkout` / `setup-python` / `setup-node` / `upload-artifact`），与 build-release.yml 完全一致；
 - **网络安装重试统一经 `.github/actions/retry` 复合动作**（线性退避 ×3；`command` / `label` / `attempts` / `backoff` 可参数化）——pip / apt 安装共 9 处调用，重试策略只在 action.yml 一处维护，禁止 job 内重新内联重试循环；
 - **apt 强化参数**（对齐 build-release.yml 的 Linux 构建）：`DEBIAN_FRONTEND=noninteractive` + `Acquire::Retries=3` + `--no-install-recommends`；
@@ -1342,7 +1342,7 @@ def _app_root() -> str:
 
 | Job | 运行环境 | 内容 |
 | --- | --- | --- |
-| `static` | py3.15（最高支持版本） | `black --check`（py314/py315 双目标）+ `isort --check` + `check_version.py` + `check_workflow_constants.py` + `check_runtime_pins.py` + `compile_po.py --check` + `check_annotations.py` + `check_skill_agents_consistency.py` + `sync_metadata.py --check` |
+| `static` | py3.15（最高支持版本） | `ruff format --check` + `ruff check`（E9/F821/F811/I）+ `ty check` + `check_version.py` + `check_workflow_constants.py` + `check_runtime_pins.py` + `compile_po.py --check` + `check_annotations.py` + `check_skill_agents_consistency.py` + `sync_metadata.py --check` |
 | `typecheck` | py3.14（最低支持版本） | 安装 requirements + 固定版 mypy/pytest 后运行无参 `mypy`（linux 目标）、`mypy --platform win32` 与 `mypy --python-version 3.15` 复核趟；范围由 `pyproject.toml [tool.mypy].files` 定义 |
 | `test` | py3.14/3.15 × node24/26 | `pytest --cov=src --cov-report=term-missing`（全局 `fail_under=60` 门禁，`fail-fast: false`）+ 前端 `.mjs` 用例在两条 Node 线上各跑一次 + `scripts/check_coverage.py` 逐模块门禁（仅最低版本组合跑一次）+ coverage.xml 上传 + 可选 Codecov |
 | `concurrency-test` | py3.14 | 并发专项：`COVERAGE_RCFILE=.coveragerc-concurrency` 下跑 `test_concurrency_rate_limit.py` + `test_concurrency.py` + `test_async_http_lock.py`（专用配置不设全局阈值） |
@@ -1530,8 +1530,9 @@ async with websockets.connect(
 
 ### 代码规范
 
-- 格式化: `black .`
-- 导入排序: `isort .`
+- 格式化: `python -m ruff format .`（Ruff 0.17.6 起接管原 black + isort，配置见 `pyproject.toml [tool.ruff]`）
+- 导入排序 + 确定性 lint: `python -m ruff check --select E9,F821,F811,I .`
+- 类型检查（补充）: `ty check`（逐行 `# ty: ignore[规则] - 理由` 抑制）
 - 类型检查: `mypy`（`disallow_untyped_defs = true`；CI 门禁，本机 + linux + win32 三跑）
 - 类型检查（增强，本地）: `basedpyright` 已在 `pyproject.toml` 配置 `[tool.basedpyright]`（standard 模式、排除 `typings/`/`node/`/`ffmpeg/` 等、`venvPath` 与 `venv` 指向工作区 `.venv`）；CI 仍以 `mypy` 为准。
 - 注释规范: 模块/函数说明统一使用 `#` 行注释，**不使用三引号 `"""` 文档字符串**；多行说明每行以 `#` 开头（功能性多行字符串字面量除外，如模板/SQL，应改用单引号 + 换行拼接而非 `"""`）
@@ -1627,6 +1628,74 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 | 17 | 修改内容 | `AGENTS.md` | 「依赖管理」节切 maturin 表述，新增 Rust 扩展（PyO3）条目同源说明 | 否 | 是（文档层面同步构建依赖变更，非新增可配置项） |
 | 18 | 修改内容 | `CODE_WIKI.md`、`CODE_WIKI_EN.md` | `6dce03f` 双语目录树补 `rust/` 条目、更新日志索引补 v4.8.0 (2026-11-29) 条目（本次再补本按模块总览小节） | 否 | 否 |
 
+## 改动总览（按模块分类，2026-12-06）
+
+> 本轮为质量门禁工具链由 black + isort 迁移到 Ruff 0.17.6 + ty 1.2.0 的完整落地，连带类型面收窄、文档口径修正与生成物重算。基线 `225193c`：`git status` / `git diff --cached` 显示 130 个修改文件，**0 新增、0 删除、0 重命名、0 未追踪**（改动全部已暂存）。按内容性质分三类：82 个 `.py` 的差异仅为格式化重排或注释、行尾等不影响 AST 的改动（AST 完全等价）；20 个 `.py` 有实质内容变更（返回注解、`getattr` 兜底、门禁写型守卫判定、测试期望值）；28 个非 `.py` 文件（配置、文档、锁定与生成物）。本轮无运行时依赖增删、无功能删除、无破坏性变更。
+
+### 模块 1：质量门禁工具链（`pyproject.toml` + `.pre-commit-config.yaml` + `.github/workflows/ci.yml`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 修改内容 | `pyproject.toml` | `[project.optional-dependencies].dev` 删 `black>=23.0.0`、`isort>=5.12.0`，增 `ruff>=0.17.6`、`ty>=1.2.0`（其余 5 条不变） | 否（运行时依赖与使用方 API 零变化；开发者本地命令由 black/isort 换为 ruff/ty） | 是（dev 依赖两删两增） |
+| 2 | 新增功能 | `pyproject.toml` | 新增 `[tool.ruff]`（`include` / `line-length = 120` / `target-version = "py314"` / `extend-exclude`）、`[tool.ruff.lint]`（`select = ["E9", "F821", "F811", "I"]`）、`[tool.ruff.lint.per-file-ignores]`（2 条：`settings_dialog.py` 的 F811、`test_regression_stream.py` 的 F821）、`[tool.ty.rules]`（3 条全局 ignore 并注明理由）；`[tool.pytest.ini_options]` 增 `asyncio_default_fixture_loop_scope = "function"` | 否 | 是（新增工具配置段，未引入新依赖） |
+| 3 | 删除项 | `pyproject.toml` | 删除 `[tool.black]` 与 `[tool.isort]` 两整段（line-length / target-version / include / exclude / profile / known_first_party / extend_skip 等），排除清单并入 `[tool.ruff].extend-exclude` | 否（配置段移除仅影响本地工具链） | 是（配置段移除） |
+| 4 | 修改内容 | `.pre-commit-config.yaml` | `black` / `isort` 两个 mirror hook 换为 `ruff` + `ruff-format`（rev `v0.17.6`，与 ci.yml 常量同值）；新增 local `ty` hook（`entry: ty check`、`pass_filenames: false`） | 否 | 是（hook 依赖替换） |
+| 5 | 修改内容 | `.github/workflows/ci.yml` | setup 输出由 `black_version` / `isort_version` 改为 `ruff_version=0.17.6` / `ty_version=1.2.0`；static job 步骤换为 `ruff format --check .`、`ruff check --select E9,F821,F811,I .`、`ty check`，job 名与注释同步 | 否 | 是（CI 工具版本常量与安装步骤变更） |
+
+### 模块 2：门禁脚本（`scripts/`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 6 | 修改内容 | `scripts/run_gates.py` | 写型格式化守卫 `WRITE_GUARD` 由 `black` / `isort` 单键改为 `"ruff format"` 多词键，判定改为「命令起点 + 多词前缀匹配」（`ruff check` 不再被误判为写操作）；报错文案、`--only` 示例、`FATAL_STDERR_PATTERNS` 与子进程超时注释同步去 isort 化 | 否 | 否 |
+| 7 | 修改内容 | `scripts/agent_hook_guard.py` | PostToolUse 反馈文案与守卫注释由「black / mypy / 注释检查」改为「ruff / ty / mypy / 注释检查」，排除集同源说明改指 `[tool.ruff].extend-exclude` 与 ruff format 的行尾行为 | 否 | 否 |
+| 8 | 修改内容 | `scripts/report_bundle_size.py` | `LEAK_PATTERNS` 增 `"ruff"` / `"ty"` 两条，产物泄露扫描覆盖新工具 | 否 | 否 |
+| 9 | 修改内容 | `scripts/check_annotations.py`、`scripts/check_skill_agents_consistency.py`、`scripts/sync_metadata.py`、`scripts/smoke_test.py`、`scripts/douyin_live_recorder_standalone.py` | Ruff 格式化重排与导入序归一，AST 完全等价 | 否 | 否 |
+
+### 模块 3：产品代码（`src/` + `main.py` + `web.py`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 修改内容 | `src/utils.py` | 两处 `func.__name__` 改为 `getattr(func, "__name__", repr(func))`，去掉对函数对象属性的硬依赖 | 否 | 否 |
+| 11 | 修改内容 | `src/web_api.py` | 查询参数默认值查表的 `handler.__name__` 改为 `getattr(handler, "__name__", "")` | 否 | 否 |
+| 12 | 修改内容 | `src/ws_client.py` | `self._ws` 注解由弃用的 `websockets.WebSocketClientProtocol` 改为 `websockets.asyncio.client.ClientConnection` 并删 `# type: ignore[name-defined]`；注释改写为 13→14 迁移事实（旧注「导出不一致」标为已证伪） | 否（仅类型面，运行时对象类型不变） | 否 |
+| 13 | 修改内容 | `src/ffmpeg_install.py`、`src/ffmpeg_linux_download.py`、`src/ffmpeg_master_download.py` | `install_lock(...)` 返回注解 `Iterator[bool]` → `Generator[bool, None, None]`；`ffmpeg_install.py` 注释「isort 按模块名字典序」改指 Ruff 导入序 | 否 | 否 |
+| 14 | 修改内容 | `src/cookie_cache.py`、`src/room.py`、`src/spider.py`、`src/stream_select.py`、`src/platforms/bilibili.py`、`src/gui_qt/`（8 个）、`main.py`、`web.py` | Ruff 格式化重排与导入序归一（含分组括号导入），AST 完全等价 | 否 | 否 |
+
+### 模块 4：打包脚本（`build_exe.py`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 15 | 修改内容 | `build_exe.py` | `_loopback_web_host` 返回注解 `Iterator[None]` → `Generator[None, None, None]`；`parser.optionxform` 赋值补 `# ty: ignore[invalid-assignment] - 测试替身赋值`；一处跨行 f-string 拼合 | 否 | 否 |
+
+### 模块 5：测试与回归锁（`tests/`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 16 | 修改内容 | `tests/test_pre_commit_config.py` | AGENTS.md 章节与 pre-commit hook 双侧断言由 black/isort 换为 `ruff format --check`、`ruff check --select`、`ty check` 与 `id: ruff` + `id: ruff-format`；`run_gates.py --list` 期望行同步 | 否 | 否 |
+| 17 | 修改内容 | `tests/test_run_gates.py` | 真源解析首条期望改为 `python -m ruff format --check .`；写型守卫用例表重写（`ruff format` 写/读两态、`ruff check` 与 `ty check` 必须放行）；排除集归一改读 `[tool.ruff].extend-exclude` | 否 | 否 |
+| 18 | 修改内容 | `tests/test_regression_gates.py` | isort 编码型解析失败探针改为通用子进程 stderr 探针（保住「rc=0 但 stderr 有告警」的形态见证，不依赖具体工具实现）；门禁清单期望值换 ruff/ty 六条；三处 `optionxform` 补 `ty: ignore` | 否 | 否 |
+| 19 | 修改内容 | `tests/test_runtime_version_compat.py` | 用例改名 `test_formatter_targets_minimum_but_type_check_stays_on_minimum`；断言由 `[tool.black]` 双目标 py314/py315 改为 `[tool.ruff].target-version == "py314"`，static 侧改判 `ruff format --check` + `ty check` | 否 | 否 |
+| 20 | 修改内容 | `tests/test_regression_main.py`、`tests/test_pep758_except_form.py` | 前者 handler 取名改 `getattr(handler, "__name__", "")`；后者断言文案由「black / mypy / 注释检查三面」改为「ruff / ty / mypy / 注释检查」 | 否 | 否 |
+| 21 | 修改内容 | `tests/test_sync_http.py`、`tests/test_spider.py` 及 `tests/` 其余 59 个文件 | 返回注解 `Iterator` → `Generator`、导入语句拆行（`# noqa: E402` 随行）、格式化重排；断言与覆盖点未改 | 否 | 否 |
+
+### 模块 6：文档、Skill 与依赖清单（`AGENTS.md` + `README.md` + `README_EN.md` + `CODE_WIKI.md` + `CODE_WIKI_EN.md` + `.agents/skills/` + `requirements.txt`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 22 | 修改内容 | `AGENTS.md` | 「格式化命令（门禁唯一基准）」块由 `black --check` / `isort --check-only` 换为 `ruff format --check .`、`ruff check --select E9,F821,F811,I .`、`ty check`；「代码风格」「测试」「完成定义」等节的工具口径同步 | 否 | 是（文档层面同步 dev 依赖与门禁工具） |
+| 23 | 修改内容 | `README.md`、`README_EN.md` | 开发流程命令块与「五工具质量门禁」清单换 ruff/ty；更新日志归档句改为「最近发布版本 v4.7.0」/「四节正文」（EN：`latest released` / `four-section`），消除与 `[project].version = 4.8.0` 及归档卷 4 小节事实的口径冲突 | 否 | 否 |
+| 24 | 修改内容 | `requirements.txt` | 恢复被吞掉的注释断行：`urllib3` 的传递依赖说明独立成行；18 条包名与版本约束零变化 | 否 | 否（约束未变） |
+| 25 | 修改内容 | `.agents/skills/`（14 个 `.md` + 5 个 `.py`） | 各 Skill 文档同步 ruff/ty 门禁表述；`php-fpm-probe.py` / `nodecheck.py` 补 `ty: ignore` 与导入拆行，其余脚本格式化重排 | 否 | 否 |
+| 26 | 修改内容 | `CODE_WIKI.md`、`CODE_WIKI_EN.md` | 双语更新日志补 v4.8.0 (2026-12-06) 工具链切换条目；本次按模块补本轮改动总览（即本节） | 否 | 否 |
+
+### 模块 7：生成物与快照（`uv.lock` + `DouyinLiveRecorder.egg-info/` + `coverage.json`）
+
+| # | 改动类型 | 文件或模块路径 | 简要改动说明 | 破坏性变更 | 配置项 / 依赖调整 |
+| --- | --- | --- | --- | --- | --- |
+| 27 | 修改内容 | `uv.lock` | 锁面随 dev 依赖重算：`ruff` / `ty` 入锁，`black` / `isort` 出锁 | 否 | 是（锁定集合变更） |
+| 28 | 修改内容 | `DouyinLiveRecorder.egg-info/requires.txt`、`DouyinLiveRecorder.egg-info/PKG-INFO`、`DouyinLiveRecorder.egg-info/SOURCES.txt` | `[dev]` 节两删两增，元数据与源清单随之重生成 | 否 | 是（生成元数据随 dev 依赖变化） |
+| 29 | 修改内容 | `coverage.json` | 覆盖率快照随本轮重跑刷新 | 否 | 否 |
+
 ## 更新日志
 
 > **真机验证留存约定**（与 `AGENTS.md`「完成定义」第 2 步同源）：涉及录制链路 / 选源 / ffmpeg 参数 /
@@ -1641,7 +1710,8 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 
 > **本节索引**：以下条目的逐字正文已于 2026-10-31 迁入 [归档卷](docs/changelog/code-wiki-history-zh.md) 的「迁入：当前发布周期」一节；本节仅保留标题索引，按标题原文可在归档卷检索。
 >
-> **v4.7.0 概要（2026-11-01）**：① 发布链钉定动态化——node 槽以 GPG 验签官方 SHASUMS 为判据（`--pin-source adopt`），ffmpeg 三槽取构建当日官方清单值（advisory 经 `ADVISORY_ADOPT_ACK` 显式放行、linux 随最新月末标签解析直链），静态表退为回退基线，上游滚动不再打断发布；② 运行时钉定随 node v26.13.0 重钉（Node 26 转 LTS 首条 lts 漂移）；③ 发布构建修复——Linux GUI 冒烟补装 Qt 运行库（镜像 ci.yml 16 包 + libxcb-xkb1/util1 超集）、发布凭据校验收窄「同键位」比对根治 SEV-2213 误报、POSIX 优雅停止标记补置；④ 安全下限抬升——setuptools 构建下限 84.1.0（GHSA-xmj3-9gf7-h52w）、brotli 1.2.1（PYSEC-2026-4322）；⑤ CI Linux 三处平台敏感用例转平台无关。
+
+### v4.8.0 (2026-12-06) — 质量门禁工具链切换：black/isort 由 Ruff 0.17.6 接管（格式 + 导入序 + E9/F821/F811），新增 ty 1.2.0 类型门禁（逐行带理由抑制，变异验证抓未定义名）；Pytype 因上游拒绝 Python >3.12 备案不进门禁；62 个 .py 重排 AST 等价、门禁/回归锁/CI/pre-commit 全链路同步
 
 ### v4.8.0 (2026-12-02) — 无节配置文件的备份不再落成 0 字节：`_redact_ini_secrets` 在「解析成功但节数为 0」时退回逐行通道，主播全注释后的 URL_config.ini 备份由 0B 恢复为原行结构（2 条回归锁 + 变异验证）
 

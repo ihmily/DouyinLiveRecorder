@@ -172,7 +172,7 @@ def rewrite_one(path: Path, rel: str, replace, apply: bool) -> tuple[str, dict]:
     new_raw = ((UTF8_BOM + new_text.encode("utf-8")) if bom else new_text.encode("utf-8"))
     before, after = eol_profile(raw), eol_profile(new_raw)
     if eol_style(before) != eol_style(after):
-        # 形态翻转一律拒写：这类损坏不会被 black / pytest 发现，只会进 git diff。
+        # 形态翻转一律拒写：这类损坏不会被 ruff / pytest 发现，只会进 git diff。
         return "failed", {
             "path": rel,
             "reason": "eol-style-flip",

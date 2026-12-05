@@ -13,6 +13,7 @@ DouyinLiveRecorder.egg-info/entry_points.txt
 DouyinLiveRecorder.egg-info/requires.txt
 DouyinLiveRecorder.egg-info/top_level.txt
 src/__init__.py
+src/_dlr_core.pyi
 src/async_http.py
 src/base.py
 src/collector.py
@@ -119,6 +120,7 @@ tests/test_danmaku_offloop.py
 tests/test_danmaku_platform_strip.py
 tests/test_danmaku_wiring.py
 tests/test_decorator_contract.py
+tests/test_differential_rust_core.py
 tests/test_docker_publish_workflow.py
 tests/test_dockerfile_image_gui_arg.py
 tests/test_douyin_danmaku.py

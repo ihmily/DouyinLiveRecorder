@@ -19,7 +19,12 @@ import i18n
 from src.base import DanmakuBase, DanmakuMessage, DanmakuMessageType, spawn_danmaku_task
 
 # MI-01：解压上限与带限长解压助手统一取自 ws_client
-from src.ws_client import _MAX_DECOMPRESSED_BYTES, WsClient, decompress_brotli_limited, decompress_limited
+from src.ws_client import (
+    _MAX_DECOMPRESSED_BYTES,
+    WsClient,
+    decompress_brotli_limited,
+    decompress_limited,
+)
 
 HEADER_LEN = 16
 

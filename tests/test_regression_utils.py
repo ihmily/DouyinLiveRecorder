@@ -149,7 +149,7 @@ class TestWebConfigDelegatesToUtilsAtomicWrite:
             return True
 
         original = wc.atomic_write_text
-        wc.atomic_write_text = _spy  # type: ignore[assignment]
+        wc.atomic_write_text = _spy  # type: ignore[assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
         try:
             # 只验证「调用被转发」：用不存在的路径，spy 返回 True 且真实实现不会被触达，故本用例不落任何文件（旧写法用 src/ 固定名会污染工作区）。
             target = Path("__never_written_by_regression_test__.ini")
@@ -674,10 +674,10 @@ class TestRemoveDuplicateLinesByteFidelity:
             keywords = {kw.arg: kw.value for kw in call.keywords if kw.arg}
             assert "encoding" in keywords, "读侧未显式指定编码"
             encoding_node = keywords["encoding"]
-            assert not (
-                isinstance(encoding_node, ast.Constant) and encoding_node.value is None
-            ), "encoding=None 即宿主 locale"
+            assert not (isinstance(encoding_node, ast.Constant) and encoding_node.value is None), (
+                "encoding=None 即宿主 locale"
+            )
             newline_node = keywords.get("newline")
-            assert (
-                isinstance(newline_node, ast.Constant) and newline_node.value == ""
-            ), '缺少 newline=""（行尾会被改写）'
+            assert isinstance(newline_node, ast.Constant) and newline_node.value == "", (
+                '缺少 newline=""（行尾会被改写）'
+            )

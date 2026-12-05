@@ -26,8 +26,8 @@
 # 已知盲点（AST 校验发现不了，须另行检查）：
 #   - `except A, B:`（PEP 758）与 `except (A, B):` 的 AST 完全相同，故「无括号写法被改成带
 #     括号」不会被本工具发现，需 grep 计数核对。
-#   - 注释缩进错误不影响 AST，只有 black 能发现；换行符形态变化对两者都隐形，须按字节复核。
-#     故本工具应与 black 配套使用。
+#   - 注释缩进错误不影响 AST，只有 ruff format 能发现；换行符形态变化对两者都隐形，须按字节复核。
+#     故本工具应与 ruff format 配套使用。
 #
 # 用法示例：
 #   python scripts/check_annotations.py                       # 规范检查
@@ -56,7 +56,7 @@ DEFAULT_MIN_DENSITY = 13.0
 # 模块头注释的判定范围：文件前 N 行内必须出现注释，否则视为缺模块头
 MODULE_HEADER_SCAN_LINES = 30
 
-# 不参与检查的目录：必须覆盖 .gitignore / pyproject 各工具（black exclude / isort extend_skip /
+# 不参与检查的目录：必须覆盖 .gitignore / pyproject 各工具（ruff extend-exclude /
 # coverage omit）排除掉的每一个目录名。锁的方向只做「那边有、这里也得有」，比那边更严是保守侧。
 #
 # 这份清单承重：它同时是 check_dangling_symbols() 经 iter_source_files 聚合「全仓绑定名」的

@@ -18,9 +18,9 @@ description: Windows + Git Bash 下做只读取证（跑门禁取退出码、AST
 安全形态（逐条门禁各取一次 rc，读数与结论一起进回复）：
 
 ```bash
-PYTHONUTF8=1 python -m black --check --line-length 120 --target-version py314 . > "$TEMP/g-black.log" 2>&1
-echo "black rc=$?"
-tail -20 "$TEMP/g-black.log"
+PYTHONUTF8=1 python -m ruff format --check . > "$TEMP/g-ruff.log" 2>&1
+echo "ruff rc=$?"
+tail -20 "$TEMP/g-ruff.log"
 ```
 
 - 日志落 `$TEMP`，不落仓库根。
@@ -50,7 +50,7 @@ PY
 
 1. **引号 heredoc**（`<<'PY'`）。体内**仍不得写反斜杠转义**——需要换行用 `chr(10)`、需要反斜杠用 `chr(92)`；终止符必须独占一行，所以别把 `;` 拼在尾部语句里。
 2. **Write 工具直写 `%TEMP%`**：内容按字面落盘，转义最不易变形；但工作区外写入在部分权限档会被拒，被拒即退回第 1 档。
-3. **仓库内 `_tmp_*.py`**（最后手段）：会被 black / isort 收编，**跑门禁前**就得删，不是跑完再删——先删再跑，否则第一条红就是自己的杂散文件。
+3. **仓库内 `_tmp_*.py`**（最后手段）：会被 ruff format / ruff check 收编，**跑门禁前**就得删，不是跑完再删——先删再跑，否则第一条红就是自己的杂散文件。
 
 收尾：`rm -f <逐个显式路径>`。不要为此 `mkdir` 到 `%TEMP%`，不要写递归或无过滤删除。
 

@@ -25,7 +25,12 @@ from PySide6.QtWidgets import (
 
 import i18n
 
-from .shared import config_change_verdict, normalize_editor_text, read_config_snapshot, save_text_to_file
+from .shared import (
+    config_change_verdict,
+    normalize_editor_text,
+    read_config_snapshot,
+    save_text_to_file,
+)
 from .widgets import fixed_font
 
 # 5s 一次：录制进程写 config.ini（补键 / 回写凭据）不是高频动作，

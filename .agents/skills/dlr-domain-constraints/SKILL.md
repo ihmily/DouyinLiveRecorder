@@ -133,7 +133,7 @@ agent_created: true
 
 ### 项目级门禁（统一入口，Skill 不复制命令清单）
 
-唯一入口：`python scripts/run_gates.py`（仓库根目录执行）。black/isort/mypy/check_annotations 的
+唯一入口：`python scripts/run_gates.py`（仓库根目录执行）。ruff/ty/mypy/check_annotations 的
 命令清单以 `AGENTS.md`「格式化命令（门禁唯一基准）」为唯一事实源——本 Skill 只引用不复制
 （dlr-dev-playbook 铁律 4：复制清单会制造并行事实源并在 `AGENTS.md` 更新后静默漂移）。
 退出码：`0` 通过 / `1` 门禁红 / `2` 清单缺失或含写型命令 / `3` 可执行文件缺失；后两者属「没跑」，不是回归。
@@ -203,7 +203,7 @@ pytest tests/test_ffmpeg_install.py -v          # TOFU/下载源白名单
 - 轮末无条件 `record_success`，稀释按 host 熔断统计。
 - 为让 CI 绿回填本地自算的运行时哈希（固化「构建机已中毒」）。
 - 把签名档标记当成放行条件（标记本身不构成放行，须在 `_RUNTIME_GPG_SIGNATURES` 登记指纹）。
-- 在 Skill 或文档里复制 black/isort/mypy 命令清单（违反铁律 4）。
+- 在 Skill 或文档里复制 ruff/ty/mypy 命令清单（违反铁律 4）。
 - 只跑全量门禁、不跑命中段的专项检查——全绿只能证明「整体没坏」，不能证明「本次改动点有对应测试覆盖」。
 
 ## 目录结构

@@ -3,7 +3,8 @@
 # -----------------------------------------------------------------------------
 
 # ---------- HTTP 请求 ----------
-requests>=2.34.2          # 同步 HTTP 请求：现仅 ffmpeg / node 下载安装脚本使用（src/ffmpeg_install.py、src/node_install.py、src/ffmpeg_master_download.py）；各平台解析走 httpx 异步面，不经本包urllib3 是 requests 的传递依赖，但运行期的同步出站下载（拉取与哈希核对）都穿过它，故显式钉下限
+requests>=2.34.2          # 同步 HTTP 请求：现仅 ffmpeg / node 下载安装脚本使用（src/ffmpeg_install.py、src/node_install.py、src/ffmpeg_master_download.py）；各平台解析走 httpx 异步面，不经本包
+# urllib3 是 requests 的传递依赖，但运行期的同步出站下载（拉取与哈希核对）都穿过它，故显式钉下限
 urllib3>=2.8.0            # 传输层（requests 之下；显式声明以防重装/解析回退落入 CVE-2026-44431 / 97687-97689 区间）
 httpx[http2]>=0.28.1      # 异步 HTTP 客户端（含 HTTP/2，src/async_http.py 并发抓取流地址）
 h2>=4.4.1                 # httpx http2=True 的运行期依赖（httpx Client.__init__ 内 `import h2`）

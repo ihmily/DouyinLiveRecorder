@@ -400,8 +400,8 @@ def theme_counts(repo: Path, files: list[Path], phrases: list[str]) -> dict[str,
 
 def main() -> int:
     try:
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8")  # ty: ignore[missing-union-attribute] - 替身 union 属性
+        sys.stderr.reconfigure(encoding="utf-8")  # ty: ignore[missing-union-attribute] - 替身 union 属性
     except AttributeError, OSError:
         pass
     ap = argparse.ArgumentParser(description="comment candidate inventory (review aid, not a gate)")

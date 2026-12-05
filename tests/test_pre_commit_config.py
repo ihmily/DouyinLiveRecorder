@@ -5,7 +5,7 @@
 # 完全漏配——本地提交绿不等于门禁全绿。本用例把「AGENTS.md 章节列出的每条常驻门禁都必须在
 # pre-commit 找到对应 hook」钉成机检，新增门禁漏配即刻拦下。
 #
-# 断言口径：不钉整行字面量——`python -m black` 由 mirror hook `id: black` 覆盖，`python scripts/x.py`
+# 断言口径：不钉整行字面量——ruff 由 mirror hook `id: ruff` / `id: ruff-format` 覆盖，`python scripts/x.py`
 # 由 local hook `entry:` 覆盖；锁的是「该门禁由 pre-commit 触发」这一不变量，只钉「谁被调用」，
 # 不钉参数顺序（避免 M-26 类反转：钉旧实参名 → 契约反转后静默空洞成立）。
 #
@@ -95,10 +95,11 @@ def test_agents_gate_section_includes_repo_level_gates() -> None:
 
 
 def test_agents_gate_section_includes_formatter_tools() -> None:
-    # black/isort/mypy 同样不能从章节里消失——两侧同时钉住，任何一侧被「精简」都会有一头变红。
+    # ruff/ty/mypy 同样不能从章节里消失——两侧同时钉住，任何一侧被「精简」都会有一头变红。
     cmds = _load_agents_gate_commands()
-    assert any("black" in c and "--check" in c for c in cmds), "AGENTS.md 章节缺 black --check 门禁"
-    assert any("isort" in c and "--check-only" in c for c in cmds), "AGENTS.md 章节缺 isort --check-only 门禁"
+    assert any("ruff format --check" in c for c in cmds), "AGENTS.md 章节缺 ruff format --check 门禁"
+    assert any("ruff check --select" in c for c in cmds), "AGENTS.md 章节缺 ruff check 门禁"
+    assert any(c == "ty check" for c in cmds), "AGENTS.md 章节缺 ty check 门禁"
     # 至少一条不带路径参数的 `mypy` 门禁（另一条 `mypy --platform linux` 属条件增跑）
     assert any(c.strip().split()[0] == "mypy" for c in cmds), "AGENTS.md 章节缺常驻 mypy 门禁"
 
@@ -115,11 +116,11 @@ def test_pre_commit_local_hooks_cover_repo_level_gates() -> None:
 
 
 def test_pre_commit_mirror_hooks_cover_formatter_tools() -> None:
-    # black / isort 由官方 mirror hook 覆盖（id 分别为 "black"、"isort"），
+    # ruff 由官方 mirror hook 覆盖（id 为 "ruff" + "ruff-format"），
     # 参数走 pyproject；本用例只锁"存在"，不重述参数（AGENTS.md 硬约束）。
     hook_ids = {h.get("id") for h in _iter_hooks(_load_pre_commit_config()) if h.get("__repo__") != "local"}
-    assert "black" in hook_ids, "pre-commit 缺失 black mirror hook（AGENTS.md 格式化门禁依赖）"
-    assert "isort" in hook_ids, "pre-commit 缺失 isort mirror hook（AGENTS.md 格式化门禁依赖）"
+    assert "ruff" in hook_ids, "pre-commit 缺失 ruff mirror hook（AGENTS.md lint 门禁依赖）"
+    assert "ruff-format" in hook_ids, "pre-commit 缺失 ruff-format mirror hook（AGENTS.md 格式门禁依赖）"
 
 
 def test_pre_commit_local_hook_covers_mypy_without_path_args() -> None:
@@ -160,12 +161,12 @@ def test_repo_level_gate_hooks_share_system_pass_filenames_false_always_run() ->
         hook_id = hook.get("id")
         assert hook.get("language") == "system", f"hook {hook_id!r} 应为 language=system（消费 venv 已装包）"
         assert hook.get("pass_filenames") is False, f"hook {hook_id!r} 必须 pass_filenames: false"
-        assert (
-            hook.get("always_run") is True
-        ), f"hook {hook_id!r} 必须 always_run: true（跨文件比对不能被 staged 类型漏掉）"
-    assert matched == len(
-        REPO_LEVEL_GATE_SCRIPTS
-    ), f"pre-commit 应命中 {len(REPO_LEVEL_GATE_SCRIPTS)} 条仓库级门禁 hook，实际 {matched} 条"
+        assert hook.get("always_run") is True, (
+            f"hook {hook_id!r} 必须 always_run: true（跨文件比对不能被 staged 类型漏掉）"
+        )
+    assert matched == len(REPO_LEVEL_GATE_SCRIPTS), (
+        f"pre-commit 应命中 {len(REPO_LEVEL_GATE_SCRIPTS)} 条仓库级门禁 hook，实际 {matched} 条"
+    )
 
 
 # ───────────────────────── run_gates.py 作为 single hook 入口的可用性锁 ─────────────────────────
@@ -174,7 +175,7 @@ def test_repo_level_gate_hooks_share_system_pass_filenames_false_always_run() ->
 def test_run_gates_is_invocable_as_single_hook_entry() -> None:
     # AGENTS.md 明写 run_gates.py 是「本地一次性触发点」；本用例证明它也能被 pre-commit 风格的
     # (language: system, entry: python scripts/run_gates.py, pass_filenames: false) 调用。没有把它
-    # 加进当前配置，是因为会与既有 black / isort / mypy hook 重复执行——但作为备选入口，
+    # 加进当前配置，是因为会与既有 ruff / ty / mypy hook 重复执行——但作为备选入口，
     # 「--list 只解析、不执行」的分支必须可用且退出码遵循文档定义。判据形态：直接调 main()
     # 而非 subprocess（避开 CI 无 venv 环境下 pre-commit 侧依赖）。
     import sys
@@ -194,13 +195,14 @@ def test_run_gates_is_invocable_as_single_hook_entry() -> None:
         sys.argv = argv_backup
     out_lines = [ln for ln in captured.getvalue().splitlines() if ln.strip()]
     assert rc == 0, f"run_gates.py --list 应以 0 退出，实际 {rc}"
-    # --list 输出必须覆盖四条仓库级门禁脚本 + black/isort/mypy
+    # --list 输出必须覆盖四条仓库级门禁脚本 + ruff/ty/mypy
     for script in REPO_LEVEL_GATE_SCRIPTS:
-        assert any(
-            script in ln for ln in out_lines
-        ), f"run_gates.py --list 未列出 {script}，AGENTS.md 章节与本地入口脱钩"
-    assert any("black" in ln and "--check" in ln for ln in out_lines)
-    assert any("isort" in ln and "--check-only" in ln for ln in out_lines)
+        assert any(script in ln for ln in out_lines), (
+            f"run_gates.py --list 未列出 {script}，AGENTS.md 章节与本地入口脱钩"
+        )
+    assert any("ruff format --check" in ln for ln in out_lines)
+    assert any("ruff check --select" in ln for ln in out_lines)
+    assert any("ty check" in ln for ln in out_lines)
     assert any(ln.strip().startswith("mypy") for ln in out_lines)
 
 

@@ -1241,7 +1241,7 @@ Workflow file: `.github/workflows/ci.yml`, runs on push to main / PR, ensuring c
 
 **Unified strategy**:
 
-- The `setup` job centrally declares **shared constants** (Python version matrix / Node version / pinned black / isort / mypy versions) and performs path filtering; constants are exported to job outputs for reference by all jobs and `strategy.matrix` (matrix cannot reference the env context), serving as the workflow's single source of truth;
+- The `setup` job centrally declares **shared constants** (Python version matrix / Node version / pinned ruff / ty / mypy versions) and performs path filtering; constants are exported to job outputs for reference by all jobs and `strategy.matrix` (matrix cannot reference the env context), serving as the workflow's single source of truth;
 - **actions major versions unified at v7** (`checkout` / `setup-python` / `setup-node` / `upload-artifact`), fully consistent with build-release.yml;
 - **Network-install retries uniformly go through the `.github/actions/retry` composite action** (linear backoff ×3; `command` / `label` / `attempts` / `backoff` parameterizable) — 9 pip / apt call sites; the retry strategy is maintained in action.yml alone, and re-inlining retry loops inside jobs is forbidden;
 - **apt hardening flags** (aligned with the Linux build of build-release.yml): `DEBIAN_FRONTEND=noninteractive` + `Acquire::Retries=3` + `--no-install-recommends`;
@@ -1254,7 +1254,7 @@ Workflow file: `.github/workflows/ci.yml`, runs on push to main / PR, ensuring c
 
 | Job | Environment | Content |
 | --- | --- | --- |
-| `static` | py3.15 (highest supported) | `black --check` (py314/py315 dual targets) + `isort --check` + `check_version.py` + `check_workflow_constants.py` + `check_runtime_pins.py` + `compile_po.py --check` + `check_annotations.py` + `check_skill_agents_consistency.py` + `sync_metadata.py --check` |
+| `static` | py3.15 (highest supported) | `ruff format --check` + `ruff check` (E9/F821/F811/I) + `ty check` + `check_version.py` + `check_workflow_constants.py` + `check_runtime_pins.py` + `compile_po.py --check` + `check_annotations.py` + `check_skill_agents_consistency.py` + `sync_metadata.py --check` |
 | `typecheck` | py3.14 (lowest supported) | Install requirements + pinned mypy/pytest, then run `mypy` (linux target), `mypy --platform win32` and a `mypy --python-version 3.15` recheck; scope comes entirely from `pyproject.toml [tool.mypy].files` |
 | `test` | py3.14/3.15 × node24/26 | `pytest --cov=src --cov-report=term-missing` (global `fail_under=60` gate, `fail-fast: false`) + frontend `.mjs` cases on both Node lines + the `scripts/check_coverage.py` per-module gate (runs once on the minimum combination) + coverage.xml upload + optional Codecov |
 | `concurrency-test` | py3.14 | Concurrency-specific: under `COVERAGE_RCFILE=.coveragerc-concurrency` runs `test_concurrency_rate_limit.py` + `test_concurrency.py` + `test_async_http_lock.py` (dedicated config sets no global threshold) |
@@ -1442,8 +1442,9 @@ This fix uniformly takes effect for **all platforms** (Bilibili/Douyu/Huya/Douyi
 
 ### Code Standards
 
-- Formatting: `black .`
-- Import sorting: `isort .`
+- Formatting: `python -m ruff format .` (Ruff 0.17.6+ takes over black + isort; config in `pyproject.toml [tool.ruff]`)
+- Import sorting + deterministic lint: `python -m ruff check --select E9,F821,F811,I .`
+- Type checking (supplement): `ty check` (per-line `# ty: ignore[rule] - reason` suppressions)
 - Type checking: `mypy` (`disallow_untyped_defs = true`; CI gate, run for the host, linux and win32 targets)
 - Type checking (enhanced, local): `basedpyright` is configured in `pyproject.toml` under `[tool.basedpyright]` (standard mode, excludes `typings/`/`node/`/`ffmpeg/` etc.; `venvPath` / `venv` point to the workspace `.venv`); CI still uses `mypy` as the standard.
 - Comment standard: Module/function descriptions uniformly use `#` line comments, **do not use triple-quote `"""` docstrings**; multi-line descriptions start each line with `#` (functional multi-line string literals excepted, e.g. templates/SQL, which should use single quotes + line concatenation instead of `"""`)
@@ -1539,6 +1540,74 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 | 17 | Modification | `AGENTS.md` | The "Dependencies" section switched to maturin wording and added the Rust extension (PyO3) entry as a same-source note | No | Yes (documentation-level sync of the build-dependency change, not a new configurable item) |
 | 18 | Modification | `CODE_WIKI.md`, `CODE_WIKI_EN.md` | `6dce03f` added the `rust/` entry to both directory trees and the v4.8.0 (2026-11-29) entry to the changelog index (this round adds the by-module overview section) | No | No |
 
+## Change Overview by Module (2026-12-06)
+
+> This round completes the migration of the quality-gate toolchain from black + isort to Ruff 0.17.6 + ty 1.2.0, together with the resulting type-surface narrowing, documentation wording corrections and regenerated artifacts. Baseline `225193c`: `git status` / `git diff --cached` show 130 modified files — **0 added, 0 removed, 0 renamed, 0 untracked** (all changes are staged). By content nature they fall into three groups: 82 `.py` files whose differences are formatting reflow or comment / line-ending edits that do not affect the AST (AST fully equivalent); 20 `.py` files with substantive changes (return annotations, `getattr` fallbacks, the write-mode gate guard, test expectations); and 28 non-`.py` files (configuration, documentation, lock and generated artifacts). This round adds or removes no runtime dependency, deletes no functionality and introduces no breaking change.
+
+### Module 1: Quality Gate Toolchain (`pyproject.toml` + `.pre-commit-config.yaml` + `.github/workflows/ci.yml`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Modification | `pyproject.toml` | `[project.optional-dependencies].dev` drops `black>=23.0.0` and `isort>=5.12.0`, adds `ruff>=0.17.6` and `ty>=1.2.0` (the other 5 entries unchanged) | No (zero change to runtime dependencies and consumer-facing APIs; developer-local commands move from black/isort to ruff/ty) | Yes (two dev dependencies removed, two added) |
+| 2 | New Feature | `pyproject.toml` | Added `[tool.ruff]` (`include` / `line-length = 120` / `target-version = "py314"` / `extend-exclude`), `[tool.ruff.lint]` (`select = ["E9", "F821", "F811", "I"]`), `[tool.ruff.lint.per-file-ignores]` (2 entries: F811 for `settings_dialog.py`, F821 for `test_regression_stream.py`) and `[tool.ty.rules]` (3 global ignores with stated reasons); `[tool.pytest.ini_options]` gained `asyncio_default_fixture_loop_scope = "function"` | No | Yes (new tool configuration sections, no new dependency) |
+| 3 | Removal | `pyproject.toml` | Removed the entire `[tool.black]` and `[tool.isort]` sections (line-length / target-version / include / exclude / profile / known_first_party / extend_skip, etc.); the exclude list was merged into `[tool.ruff].extend-exclude` | No (removing configuration sections only affects the local toolchain) | Yes (configuration sections removed) |
+| 4 | Modification | `.pre-commit-config.yaml` | The two mirror hooks `black` / `isort` were replaced by `ruff` + `ruff-format` (rev `v0.17.6`, the same value as the ci.yml constant); added a local `ty` hook (`entry: ty check`, `pass_filenames: false`) | No | Yes (hook dependency replaced) |
+| 5 | Modification | `.github/workflows/ci.yml` | Setup outputs changed from `black_version` / `isort_version` to `ruff_version=0.17.6` / `ty_version=1.2.0`; the static job steps became `ruff format --check .`, `ruff check --select E9,F821,F811,I .` and `ty check`, with the job name and comments synced | No | Yes (CI tool version constants and install steps changed) |
+
+### Module 2: Gate Scripts (`scripts/`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 6 | Modification | `scripts/run_gates.py` | The write-mode formatting guard `WRITE_GUARD` changed from single-word keys `black` / `isort` to the multi-word key `"ruff format"`, and the check became "command start position + multi-word prefix match" (so `ruff check` is no longer misjudged as a write); error text, the `--only` example, `FATAL_STDERR_PATTERNS` and the subprocess-timeout comments were de-isort-ified | No | No |
+| 7 | Modification | `scripts/agent_hook_guard.py` | PostToolUse feedback text and guard comments changed from "black / mypy / comments check" to "ruff / ty / mypy / comments check", and the same-source exclusion note now points at `[tool.ruff].extend-exclude` and ruff format line-ending behaviour | No | No |
+| 8 | Modification | `scripts/report_bundle_size.py` | `LEAK_PATTERNS` gained `"ruff"` and `"ty"`, extending the artifact leak scan to the new tools | No | No |
+| 9 | Modification | `scripts/check_annotations.py`, `scripts/check_skill_agents_consistency.py`, `scripts/sync_metadata.py`, `scripts/smoke_test.py`, `scripts/douyin_live_recorder_standalone.py` | Ruff formatting reflow and import-order normalization, AST fully equivalent | No | No |
+
+### Module 3: Product Code (`src/` + `main.py` + `web.py`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 10 | Modification | `src/utils.py` | Two `func.__name__` reads changed to `getattr(func, "__name__", repr(func))`, removing a hard dependency on the function-object attribute | No | No |
+| 11 | Modification | `src/web_api.py` | The `handler.__name__` lookup in the query-default table changed to `getattr(handler, "__name__", "")` | No | No |
+| 12 | Modification | `src/ws_client.py` | The `self._ws` annotation moved from the deprecated `websockets.WebSocketClientProtocol` to `websockets.asyncio.client.ClientConnection`, dropping `# type: ignore[name-defined]`; the comment now records the 13→14 migration (the old "inconsistent exports" note is marked as disproved) | No (type surface only, runtime object unchanged) | No |
+| 13 | Modification | `src/ffmpeg_install.py`, `src/ffmpeg_linux_download.py`, `src/ffmpeg_master_download.py` | `install_lock(...)` return annotation `Iterator[bool]` → `Generator[bool, None, None]`; in `ffmpeg_install.py` the "isort sorts by module name" comment now refers to Ruff import order | No | No |
+| 14 | Modification | `src/cookie_cache.py`, `src/room.py`, `src/spider.py`, `src/stream_select.py`, `src/platforms/bilibili.py`, `src/gui_qt/` (8 files), `main.py`, `web.py` | Ruff formatting reflow and import-order normalization (including grouped parenthesized imports), AST fully equivalent | No | No |
+
+### Module 4: Packaging Script (`build_exe.py`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 15 | Modification | `build_exe.py` | `_loopback_web_host` return annotation `Iterator[None]` → `Generator[None, None, None]`; the `parser.optionxform` assignment gained a `# ty: ignore[invalid-assignment]` suppression whose stated reason is test-double assignment; one multi-line f-string was joined | No | No |
+
+### Module 5: Tests and Regression Locks (`tests/`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 16 | Modification | `tests/test_pre_commit_config.py` | The two-sided assertions (AGENTS.md section vs pre-commit hooks) moved from black/isort to `ruff format --check`, `ruff check --select`, `ty check` and `id: ruff` + `id: ruff-format`; the `run_gates.py --list` expectations were synced | No | No |
+| 17 | Modification | `tests/test_run_gates.py` | The expected first genuine-source command became `python -m ruff format --check .`; the write-guard case table was rewritten (`ruff format` write/read states, `ruff check` and `ty check` must pass); the exclusion-set normalizer now reads `[tool.ruff].extend-exclude` | No | No |
+| 18 | Modification | `tests/test_regression_gates.py` | The isort encoding-failure probe became a generic subprocess stderr probe (preserving the "rc=0 but stderr carries a warning" shape witness without depending on a specific tool implementation); the gate-list expectations moved to six ruff/ty entries; three `optionxform` lines gained `ty: ignore` | No | No |
+| 19 | Modification | `tests/test_runtime_version_compat.py` | The case was renamed `test_formatter_targets_minimum_but_type_check_stays_on_minimum`; assertions moved from `[tool.black]` dual targets py314/py315 to `[tool.ruff].target-version == "py314"`, and the static side now checks `ruff format --check` + `ty check` | No | No |
+| 20 | Modification | `tests/test_regression_main.py`, `tests/test_pep758_except_form.py` | The former now reads handler names via `getattr(handler, "__name__", "")`; the latter's assertion text moved from "black / mypy / comments check" to "ruff / ty / mypy / comments check" | No | No |
+| 21 | Modification | `tests/test_sync_http.py`, `tests/test_spider.py` and the other 59 files under `tests/` | Return annotations `Iterator` → `Generator`, split import statements (`# noqa: E402` travelling with the line) and formatting reflow; assertions and coverage points unchanged | No | No |
+
+### Module 6: Documentation, Skills and Dependency Manifest (`AGENTS.md` + `README.md` + `README_EN.md` + `CODE_WIKI.md` + `CODE_WIKI_EN.md` + `.agents/skills/` + `requirements.txt`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 22 | Modification | `AGENTS.md` | The "Formatting commands (single source of truth for gates)" block moved from `black --check` / `isort --check-only` to `ruff format --check .`, `ruff check --select E9,F821,F811,I .` and `ty check`; the tool wording in "Code Style", "Testing" and "Definition of Done" was synced | No | Yes (documentation-level sync of the dev dependencies and gate tools) |
+| 23 | Modification | `README.md`, `README_EN.md` | The development command block and the "five-tool quality gate" list moved to ruff/ty; the changelog archive sentence now reads "latest released v4.7.0" / "four-section bodies", removing the conflict with `[project].version = 4.8.0` and with the four subsections actually present in the archive volume | No | No |
+| 24 | Modification | `requirements.txt` | Restored the swallowed comment line break: the `urllib3` transitive-dependency note is its own line again; the 18 package names and version constraints are unchanged | No | No (constraints unchanged) |
+| 25 | Modification | `.agents/skills/` (14 `.md` + 5 `.py`) | The Skill documents synced their ruff/ty gate wording; `php-fpm-probe.py` / `nodecheck.py` gained `ty: ignore` and split imports, and the other scripts were reformatted | No | No |
+| 26 | Modification | `CODE_WIKI.md`, `CODE_WIKI_EN.md` | Both changelogs gained the v4.8.0 (2026-12-06) toolchain-switch entry; this round adds the by-module overview of the current change set (this section) | No | No |
+
+### Module 7: Generated Artifacts and Snapshots (`uv.lock` + `DouyinLiveRecorder.egg-info/` + `coverage.json`)
+
+| # | Change Type | File / Module Path | Brief Description | Breaking Change | Config / Dependency Change |
+| --- | --- | --- | --- | --- | --- |
+| 27 | Modification | `uv.lock` | The lock set was recomputed from the dev dependencies: `ruff` / `ty` entered the lock, `black` / `isort` left it | No | Yes (locked set changed) |
+| 28 | Modification | `DouyinLiveRecorder.egg-info/requires.txt`, `DouyinLiveRecorder.egg-info/PKG-INFO`, `DouyinLiveRecorder.egg-info/SOURCES.txt` | The `[dev]` section lost two entries and gained two, and the metadata plus source manifest were regenerated accordingly | No | Yes (generated metadata follows the dev-dependency change) |
+| 29 | Modification | `coverage.json` | The coverage snapshot was refreshed by this round's rerun | No | No |
+
 ## Changelog
 
 > **Live-verification retention convention** (same source as `AGENTS.md` DoD step 2): for changes
@@ -1556,7 +1625,8 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 
 > **Section index**: the verbatim bodies below were moved to the [archive volume](docs/changelog/code-wiki-history-en.md) ("Imported: current release window") on 2026-10-31; this section keeps only the heading index. Search the archive by the original heading text.
 >
-> **v4.7.0 summary (2026-11-01)**: (1) release-path dynamic pinning - the node slot takes the GPG-verified official SHASUMS as its criterion (`--pin-source adopt`), the three ffmpeg slots take the build-day official manifest values (advisory explicitly acknowledged via `ADVISORY_ADOPT_ACK`, linux resolving the direct link alongside the newest month-end tag), and the static tables are demoted to the fallback baseline, so upstream promotions no longer break releases; (2) runtime pins re-pinned to node v26.13.0 (Node 26's LTS promotion moved the first-lts pointer); (3) release-build fixes - the Linux GUI smoke gains the Qt runtime libs (mirroring ci.yml's 16 packages plus the libxcb-xkb1/util1 superset), the release credential check narrows to "same key position" eradicating the SEV-2213 false positive, and the POSIX graceful-stop flag is added; (4) security floors raised - setuptools build floor 84.1.0 (GHSA-xmj3-9gf7-h52w), brotli 1.2.1 (PYSEC-2026-4322); (5) three CI Linux platform-sensitive tests made platform-agnostic.
+
+### v4.8.0 (2026-12-06) - Quality gate toolchain switch: Ruff 0.17.6 takes over black/isort (format + import order + E9/F821/F811), new ty 1.2.0 type gate (per-line justified suppressions, mutation-verified against undefined names); Pytype recorded as blocked (upstream rejects Python >3.12) and excluded from executable gates; 62 .py files reformatted with AST equivalence, full sync across gates/regression locks/CI/pre-commit
 
 ### v4.8.0 (2026-12-02) - Backups of sectionless config files no longer land as 0 bytes: `_redact_ini_secrets` falls back to the line-wise channel when parsing succeeds with zero sections, restoring the fully commented-out URL_config.ini backup from 0B to its original line structure (2 regression locks + mutation check)
 

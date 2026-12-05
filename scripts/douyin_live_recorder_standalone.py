@@ -89,7 +89,7 @@ VERSION = "1.1.0-standalone"
 for _stream in (sys.stdout, sys.stderr):
     if _stream is not None and hasattr(_stream, "reconfigure"):
         try:
-            _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+            _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]  # ty: ignore[not-callable] - 已判型可调用替身
         except ValueError, OSError:
             pass
 

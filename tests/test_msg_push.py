@@ -229,7 +229,7 @@ class TestPushRedirectHopGuard:
         handler = self._handler()
         req = urllib.request.Request("https://attacker.example/notify")
         with pytest.raises(urllib.error.URLError):
-            handler.redirect_request(  # type: ignore[attr-defined]
+            handler.redirect_request(  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
                 req, BytesIO(b""), 302, "Found", HTTPMessage(), "http://169.254.169.254/latest/meta-data/"
             )
 
@@ -242,7 +242,7 @@ class TestPushRedirectHopGuard:
         handler = self._handler()
         req = urllib.request.Request("https://attacker.example/notify")
         with pytest.raises(urllib.error.URLError):
-            handler.redirect_request(req, BytesIO(b""), 302, "Found", HTTPMessage(), "file:///etc/passwd")  # type: ignore[attr-defined]
+            handler.redirect_request(req, BytesIO(b""), 302, "Found", HTTPMessage(), "file:///etc/passwd")  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
 
     def test_opener_registers_the_guard_not_the_bare_handler(self) -> None:
         # 结构锁：白名单里替换成裸 HTTPRedirectHandler 会让上面的两条行为锁整体失效，
@@ -252,7 +252,7 @@ class TestPushRedirectHopGuard:
         import msg_push
 
         handlers = cast("list[object]", getattr(msg_push.opener, "handlers"))
-        assert not any(
-            type(h) is urllib.request.HTTPRedirectHandler for h in handlers
-        ), "opener 上仍挂着裸 HTTPRedirectHandler（逐跳闸门被摘掉）"
+        assert not any(type(h) is urllib.request.HTTPRedirectHandler for h in handlers), (
+            "opener 上仍挂着裸 HTTPRedirectHandler（逐跳闸门被摘掉）"
+        )
         assert any(type(h).__name__ == "_PushHopGuardRedirectHandler" for h in handlers)

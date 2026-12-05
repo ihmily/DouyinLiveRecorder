@@ -206,9 +206,9 @@ def test_macos_ffprobe_signature_entry_matches_its_artifact_url() -> None:
     for key in ("macos-x64", "macos-arm64"):
         sig_url, fingerprint = build_exe._RUNTIME_GPG_SIGNATURES[key]["ffprobe"]
         assert sig_url == f"{build_exe._EXTRA_EXECUTABLE_URLS[key]['ffprobe']}.sig", sig_url
-        assert (
-            fingerprint == build_exe._RUNTIME_GPG_SIGNATURES[key]["ffmpeg"][1]
-        ), "ffprobe 与 ffmpeg 同页同钥，另立指纹等于引入第二把未核实的钥匙"
+        assert fingerprint == build_exe._RUNTIME_GPG_SIGNATURES[key]["ffmpeg"][1], (
+            "ffprobe 与 ffmpeg 同页同钥，另立指纹等于引入第二把未核实的钥匙"
+        )
         # 实测：两份 .sig 的签发者都是主钥名下的同一把子钥（判据见 build_exe 侧注释）
         assert fingerprint == _PRIMARY_FPR
 
@@ -867,9 +867,9 @@ def test_zip_install_restores_exec_bit(monkeypatch: pytest.MonkeyPatch, tmp_path
     with zipfile.ZipFile(archive) as zf:
         zf.extractall(via_extractall)
     if os.name != "nt":
-        assert (
-            not (via_extractall / "ffmpeg").stat().st_mode & stat.S_IXUSR
-        ), "extractall 竟然保留了执行位：本用例的前提（Python 不还原 unix mode）已被证伪，须重判"
+        assert not (via_extractall / "ffmpeg").stat().st_mode & stat.S_IXUSR, (
+            "extractall 竟然保留了执行位：本用例的前提（Python 不还原 unix mode）已被证伪，须重判"
+        )
         assert got.stat().st_mode & stat.S_IXUSR, "补位后仍不可执行，chmod 没落到目标文件上"
 
 
@@ -1832,9 +1832,9 @@ def test_node_online_source_is_adoptable_with_registered_fingerprint() -> None:
     entry = build_exe._online_pin_entry("node")
     assert entry.get("trust") == build_exe.PIN_TRUST_SIGNED
     assert entry.get("sig_url"), "signed 档缺 sig_url = 无从验签"
-    assert (
-        entry.get("sig_kind") == build_exe._PIN_SIG_CLEARTEXT
-    ), "node 的 .asc 是 cleartext 签名；sig_kind 缺省按 detached 两文件式验签必 NODATA"
+    assert entry.get("sig_kind") == build_exe._PIN_SIG_CLEARTEXT, (
+        "node 的 .asc 是 cleartext 签名；sig_kind 缺省按 detached 两文件式验签必 NODATA"
+    )
     assert build_exe._pin_source_is_adoptable(entry), "node 指纹未登记或形状非法，adopt 档将静默退回静态表"
 
 
@@ -2017,16 +2017,16 @@ def test_github_pin_asset_name_matches_the_download_url_basename() -> None:
             if kind == build_exe._PIN_KIND_GITHUB:
                 assert key in build_exe._FFMPEG_DOWNLOAD_URLS, f"{key} 无 ffmpeg 下载点"
                 expected = build_exe._FFMPEG_DOWNLOAD_URLS[key].rsplit("/", 1)[-1]
-                assert (
-                    entry["asset"] == expected
-                ), f"{key}/{slot} 的资产名与下载 URL 脱钩：{entry['asset']} != {expected}"
+                assert entry["asset"] == expected, (
+                    f"{key}/{slot} 的资产名与下载 URL 脱钩：{entry['asset']} != {expected}"
+                )
                 checked += 1
             elif kind == build_exe._PIN_KIND_GITHUB_MONTHLY:
                 assert key in build_exe._FFMPEG_DOWNLOAD_URLS, f"{key} 无 ffmpeg 下载点"
                 basename = build_exe._FFMPEG_DOWNLOAD_URLS[key].rsplit("/", 1)[-1]
-                assert fnmatch.fnmatchcase(
-                    basename, entry["asset_glob"]
-                ), f"{key}/{slot} 的回退直链 basename {basename} 不落在 asset_glob {entry['asset_glob']} 内"
+                assert fnmatch.fnmatchcase(basename, entry["asset_glob"]), (
+                    f"{key}/{slot} 的回退直链 basename {basename} 不落在 asset_glob {entry['asset_glob']} 内"
+                )
                 checked += 1
     assert checked, "没有任何 github 档条目被核对——该档若被整体删掉，本用例会变成空转"
 

@@ -102,8 +102,8 @@ dev = [
     "pytest>=7.0.0",
     "pytest-asyncio>=0.21.0",
     "pytest-cov>=4.0.0",
-    "black>=23.0.0",
-    "isort>=5.12.0",
+    "ruff>=0.17.6",
+    "ty>=1.2.0",
     "mypy>=1.5.0",
     "pre-commit>=3.6.0",
 ]
@@ -180,80 +180,6 @@ include = [
 python_versions = ["3.14", "3.15"]
 node_versions = ["24.22.2", "26.13.0"]
 
-[tool.black]
-line-length = 120
-# 两个目标都列出：black 按最低公共特性集排版，故 py315 入列不改变任何现有格式（本机
-# 26.10.1 实测 246 files unchanged，与只写 py314 的结论逐字相同）。
-target-version = ['py314', 'py315']
-include = '\.pyi?$'
-exclude = '''
-/(
-    \.git
-    | \.venv
-    | build
-    | dist
-    | __pycache__
-    | \.pyc
-    | node
-    | ffmpeg
-    # 运行期产物目录（录制文件 / 日志 / 配置备份；均已在 .gitignore、.dockerignore 同源忽略）
-    | downloads
-    | recordings
-    | logs
-    | backup_config
-    # 第三方/工具生成目录（非项目代码，不纳入格式化；与 .gitignore/.dockerignore 同源维护）
-    | \.agents
-    | \.qoder
-    | \.qoder-credits
-    | \.workbuddy
-    | \.codebuddy
-    | \.trae
-    | \.plugin-src
-    | \.dsh-validation
-    | \.ego-browser-test
-    | \.npm-cache
-    | \.pnpm-store
-    | \.mimosa
-    | \.tmp-dps-extract
-    | \.v2c
-    | \.superpowers
-    | typings
-    | pytest-cache-files-[^/]*
-)/
-'''
-
-[tool.isort]
-profile = "black"
-line_length = 120
-known_first_party = ["src", "i18n"]
-# 第三方/工具生成目录（非项目代码，不纳入导入排序；与 .gitignore/.dockerignore 同源维护）
-extend_skip = [
-    "node",
-    "ffmpeg",
-    # 运行期产物目录（与 .gitignore/.dockerignore 同源维护）
-    "downloads",
-    "recordings",
-    "logs",
-    "backup_config",
-    ".agents",
-    ".qoder",
-    ".qoder-credits",
-    ".workbuddy",
-    ".codebuddy",
-    ".trae",
-    ".plugin-src",
-    ".dsh-validation",
-    ".ego-browser-test",
-    ".npm-cache",
-    ".pnpm-store",
-    ".mimosa",
-    ".tmp-dps-extract",
-    ".v2c",
-    # SDD/治理式流程技能在仓库内留下的工作区目录（与 .gitignore/.dockerignore 同源维护）
-    ".superpowers",
-]
-extend_skip_glob = ["*.pyc", "pytest-cache-files-*"]
-
 [tool.mypy]
 # 基准取**最低**支持版本：改成 3.15 会丢掉 3.14 的类型语义面；3.15 由 ci.yml typecheck job
 # 追加一趟 `mypy --python-version 3.15` 覆盖（本机 2.4.1 实测 245 source files / 0 issues）。
@@ -317,6 +243,9 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
+# pytest-asyncio 未显式设置该键时在收集期发 DeprecationWarning；锁定为 function 与当前实际
+# 行为一致，同时避免未来版本默认值改成 fixture-scope 造成跨用例事件循环语义漂移。
+asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
     # 第三方弃用提示：starlette 本体在 `starlette/testclient.py` 导入期发出（类别
     # StarletteDeprecationWarning，是 UserWarning 子类），与本项目代码无关。承重、不得删：
@@ -383,6 +312,45 @@ exclude_also = [
 ]
 
 # 逐模块覆盖率阈值只在 scripts/check_coverage.py 的 MODULE_THRESHOLDS 维护；此处不复制数值，避免双写漂移。
+
+[tool.ruff]
+include = ["*.py", "*.pyi"]
+# Ruff 自 2026-12-06 起为真门禁，接管原 black（ruff format）与 isort（lint 规则 I 导入序）。
+# lint 只收确定性错误三规则 E9/F821/F811 + 导入序 I；不启用 E4/E7/F 其余默认集：
+# E402（main.py 大量模块级 import 不在顶部）、F401（monkeypatch 目标导入）、F841、UP/BLE/SIM
+# 等与项目既有 mypy 门禁及「注释只增不改」约定系统性冲突，纳入只会制造假红面（详见 CODE_WIKI）。
+line-length = 120
+target-version = "py314"
+# 排除清单与 mypy/basedpyright/ty 同源（本地工具目录 + 运行期产物 + typings 存根）。
+extend-exclude = [
+    "typings", "node", "ffmpeg", "build", "dist", "__pycache__",
+    "downloads", "recordings", "logs", "backup_config",
+    ".agents", ".qoder", ".qoder-credits", ".workbuddy", ".codebuddy", ".trae",
+    ".plugin-src", ".dsh-validation", ".ego-browser-test", ".npm-cache", ".pnpm-store",
+    ".mimosa", ".tmp-dps-extract", ".v2c", ".superpowers", "pytest-cache-files-*",
+]
+
+[tool.ruff.lint]
+select = ["E9", "F821", "F811", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# settings_dialog.py:120 函数内重复 import os，属冗余而非错误；删除属源码改动，本轮不触碰。
+"src/gui_qt/settings_dialog.py" = ["F811"]
+# test_regression_stream.py:343 `__enter__ -> _Resp` 是类内前向引用，F821 属误报（类在 333 行已定义）。
+"tests/test_regression_stream.py" = ["F821"]
+
+[tool.ty.rules]
+# ty 自 2026-12-06 起为真门禁（本地 + CI），与 mypy 双平台、basedpyright（本地）互补；
+# 逐行 # ty: ignore[规则] - 理由 抑制新增诊断，禁止整条规则 ignore 掩盖回归。
+# [Pytype 备案] 上游最新 2024.10.11 实测拒绝 Python >3.12（本仓 requires-python >=3.14，
+# 全仓 PEP 758 无括号 except 3.12 解析器亦不认），无法作为真门禁运行，故不列入 dev 依赖与门禁。
+# 以下三类与项目既定口径冲突且在「不改签名语义/断言/业务逻辑」约束下无法消除：
+# redundant-cast   74 条：删除 cast 属源码改动，且 mypy/basedpyright 均不报；
+# invalid-argument-type 60 条：dict 不变性，要求把形参 dict[str, object] 改 Mapping（签名语义变更）；
+# invalid-ignore-comment 7 条：注释文字中提及 `# type: ignore` 被误解析为真实指令（实证误报）。
+invalid-ignore-comment = "ignore"
+redundant-cast = "ignore"
+invalid-argument-type = "ignore"
 
 [tool.basedpyright]
 # basedpyright 类型检查配置（本地补充门禁，CI 裁决仍以 mypy 为准）。

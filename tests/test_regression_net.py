@@ -23,7 +23,13 @@ from loguru import logger
 import src.async_http as async_http
 import src.ttwid as ttwid_module
 from src import web_config
-from src.async_http import _client_cache, _client_cache_lock, _close_all_clients, async_req, get_response_status
+from src.async_http import (
+    _client_cache,
+    _client_cache_lock,
+    _close_all_clients,
+    async_req,
+    get_response_status,
+)
 from src.cookie_cache import clear as clear_cookie_cache
 from src.proxy import ProxyDetector, ProxyInfo
 

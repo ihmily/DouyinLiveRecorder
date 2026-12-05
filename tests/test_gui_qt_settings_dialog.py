@@ -37,7 +37,7 @@ def app() -> Iterator[QApplication]:
     instance = QApplication.instance()
     if instance is None:
         instance = QApplication([])
-    yield instance  # type: ignore[misc]
+    yield instance  # type: ignore[misc]  # ty: ignore[invalid-yield] - QCoreApplication 降级契约
 
 
 def _dialog(tmp_path: Path) -> AdvancedSettingsDialog:

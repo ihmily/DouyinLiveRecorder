@@ -12,7 +12,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from pathlib import Path
 from typing import BinaryIO, cast
 
@@ -33,7 +33,7 @@ from src.config_bool import parse_config_bool
 
 # Linux 原生 ffmpeg 直下（类别② 的 Linux 分支）。master_allowed 由本模块传入而非该模块自读环境变量：
 # ffmpeg_install → ffmpeg_linux_download 已有一条 import 边，反向 import _master_source_allowed() 即成环。
-# 位置不能下移：isort 按模块名字典序排（ffmpeg_linux_download < ffmpeg_master_download）。
+# 位置不能下移：Ruff 导入序按模块名字典序排（ffmpeg_linux_download < ffmpeg_master_download）。
 from src.ffmpeg_linux_download import install_ffmpeg_linux_native
 
 # Windows ARM64 原生构建 / gyan.dev 不可达时的兜底下载器：BtbN master 滚动构建（上游不公布 latest
@@ -211,7 +211,7 @@ def open_exclusive(path: str | Path) -> BinaryIO:
 # 三条安装链的统一契约是「失败只返回 False、绝不抛出穿出启动流程」，锁竞争属失败而不是异常。
 # 释放动作在 finally 里；进程被杀后留下的锁由 _take_over_stale_lock 按龄回收。
 @contextlib.contextmanager
-def install_lock(dir_path: str | Path, file_name: str = _LOCK_FILE_NAME) -> Iterator[bool]:
+def install_lock(dir_path: str | Path, file_name: str = _LOCK_FILE_NAME) -> Generator[bool, None, None]:
     lock_path = Path(dir_path) / file_name
     # 归一化键：同一目录的不同写法（尾斜杠、大小写、符号链接别名）必须落到同一个进程内键上，
     # 否则嵌套守卫形同虚设。realpath 不要求路径存在，对「目录还不存在」的调用同样安全。

@@ -59,6 +59,8 @@ LEAK_PATTERNS: tuple[str, ...] = (
     "blackd",
     "blib2to3",
     "isort",
+    "ruff",
+    "ty",
     "coverage",
     "pip",
     "pygments",

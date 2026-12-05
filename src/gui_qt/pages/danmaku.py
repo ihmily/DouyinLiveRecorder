@@ -25,7 +25,16 @@ from src.ui_i18n import T, set_text
 
 from ..danmaku_monitor import DanmakuMonitor
 from ..theme import Palette
-from ..widgets import ArrowComboBox, Card, EmptyState, StatTile, action_button, card_layout, connect_click, fixed_font
+from ..widgets import (
+    ArrowComboBox,
+    Card,
+    EmptyState,
+    StatTile,
+    action_button,
+    card_layout,
+    connect_click,
+    fixed_font,
+)
 
 # 列数必须与 _refresh_stats 里 setHorizontalHeaderLabels 的标签个数相等：
 # 两边不一致时 QStandardItemModel 会静默丢掉多出来的列，是最难发现的一类错位。

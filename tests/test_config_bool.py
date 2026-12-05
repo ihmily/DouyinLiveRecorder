@@ -17,7 +17,12 @@ from pytest import MonkeyPatch
 
 import main  # noqa: E402,F401  (打破 config_io ↔ main 导入环)
 from src import config_io  # noqa: E402
-from src.config_bool import FALSE_TOKENS, TRUE_TOKENS, format_config_bool, parse_config_bool  # noqa: E402
+from src.config_bool import (  # noqa: E402
+    FALSE_TOKENS,
+    TRUE_TOKENS,
+    format_config_bool,
+    parse_config_bool,
+)
 
 _MAIN_PY = Path(__file__).resolve().parents[1] / "main.py"
 _KEY = "是否录制弹幕(是/否)"

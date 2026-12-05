@@ -46,7 +46,7 @@ import time
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import Any, Iterator, cast
+from typing import Any, Generator, cast
 from urllib.parse import urlsplit
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -620,7 +620,7 @@ def _read_ini_pairs(path: Path) -> list[tuple[str, str, str]]:
     import configparser
 
     parser = configparser.ConfigParser(interpolation=None)
-    parser.optionxform = str  # type: ignore[method-assign,assignment]  # 同上：保留键名原样大小写
+    parser.optionxform = str  # type: ignore[method-assign,assignment]  # 同上：保留键名原样大小写  # ty: ignore[invalid-assignment] - 测试替身赋值
     try:
         parser.read(path, encoding="utf-8-sig")
     except configparser.Error:
@@ -2398,7 +2398,7 @@ def smoke_cli(timeout: int = 25) -> None:
 
 # 冒烟：启动 Web 后 HTTP 探活首页（IPv4+localhost），能返回即视为面板可用
 @contextlib.contextmanager
-def _loopback_web_host() -> "Iterator[None]":
+def _loopback_web_host() -> Generator[None, None, None]:
     # 把发布目录 config/config.ini 的 [Web] web_host 临时改写为 127.0.0.1，退出时按**原始字节**
     # 还原。用上下文的理由：冒烟任一步抛错（探活失败 / 进程起不来）时也必须还原，否则发布目录里
     # 留下被改过的配置，后续 make_zip 会把冒烟用配置打进对外 zip。
@@ -2603,7 +2603,7 @@ def main() -> None:
     version = read_version()
     print(f"[build] 项目版本：v{version}，平台：{sys.platform}/{platform.machine()}")
     strict = "是（缺钉定即终止构建）" if require_pinned_hashes() else "否（仅本地构建，产物不得发布）"
-    print(f"[build] 运行时二进制钉定：槽位 {runtime_slot_key()}，要求钉定={strict}，" f"在线来源={pin_source_mode()}")
+    print(f"[build] 运行时二进制钉定：槽位 {runtime_slot_key()}，要求钉定={strict}，在线来源={pin_source_mode()}")
 
     if dual:
         # --dual：PyInstaller 只跑一次，先产 lite 再产 full，避免重复打包。

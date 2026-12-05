@@ -137,7 +137,7 @@ def _run(cmd: list[str], timeout: float = _CHILD_TIMEOUT_SECONDS) -> int:
         # （tests/test_scripts_error_paths.py 锁的 M-32① 形态：uv 缺失只让本段 WARN）。
         _RUN_TIMED_OUT.append(" ".join(cmd) + f"（超过 {timeout:.0f}s 未结束）")
         print(
-            f"  TIMEOUT   子进程超过 {timeout:.0f}s 未结束，已终止：{' '.join(cmd)}" "——属「没跑成」，不等于「已同步」",
+            f"  TIMEOUT   子进程超过 {timeout:.0f}s 未结束，已终止：{' '.join(cmd)}——属「没跑成」，不等于「已同步」",
             file=sys.stderr,
         )
         return _RC_TIMEOUT

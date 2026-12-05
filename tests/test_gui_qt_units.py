@@ -41,7 +41,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QSyntaxHighlighter  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPlainTextEdit, QSystemTrayIcon  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QApplication,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QSystemTrayIcon,
+)
 
 import i18n  # noqa: E402
 from src import ui_i18n  # noqa: E402
@@ -65,7 +71,7 @@ def qt_app() -> Iterator[QApplication]:
     instance = QApplication.instance()
     if instance is None:
         instance = QApplication([])
-    yield instance  # type: ignore[misc]
+    yield instance  # type: ignore[misc]  # ty: ignore[invalid-yield] - QCoreApplication 降级契约
 
 
 # ─── shared：数值容错 ───
@@ -482,7 +488,7 @@ def test_stop_worker_body_clears_cleanup_target_only_when_process_dead(
     # _stop_child_once 走「复核 poll 非 None 即返回」的最短真实分支（不触碰信号面）。
     # 替身只复刻被读到的 pid/poll 两个面，故类型收窄走行尾 ignore（与 M-33 用例的
     # method-assign ignore 同口径，mypy 对 ignore 注释后的散文会判 invalid）。
-    controller._process = _DeadProc()  # type: ignore[assignment]
+    controller._process = _DeadProc()  # type: ignore[assignment]  # ty: ignore[invalid-assignment] - 测试替身赋值
     controller._cleanup_target_pid = 4242  # noqa: SLF001
     controller._stopping = True  # noqa: SLF001
     controller._stop_worker_body()  # noqa: SLF001
@@ -1031,9 +1037,9 @@ def test_terminal_wraps_at_widget_width_and_rewraps_on_resize(qt_app: QApplicati
     term.show()
     qt_app.processEvents()
     try:
-        assert (
-            term.lineWrapMode() == QPlainTextEdit.LineWrapMode.WidgetWidth
-        ), "终端折行模式回归为 NoWrap：长行只能横向滚动，不随窗口宽度换行"
+        assert term.lineWrapMode() == QPlainTextEdit.LineWrapMode.WidgetWidth, (
+            "终端折行模式回归为 NoWrap：长行只能横向滚动，不随窗口宽度换行"
+        )
         term.append_line("[2026-10-31 11:48:25] " + "x" * 300)
         qt_app.processEvents()
         narrow = term.document().firstBlock().lineCount()
@@ -1109,9 +1115,9 @@ def test_running_status_text_survives_retranslate_and_follows_language(
     # 判据一：单纯回填不得动运行态文案——旧实现把 status_title 登记进表，这一步就会把它
     # 打回「待机」（与侧栏/托盘矛盾的确切形态）。
     ui_i18n.retranslate_all()
-    assert (
-        win.dashboard.status_title.text() == title_zh
-    ), "运行态状态标题被登记进了重译表：retranslate_all() 会把「录制中」打回登记初值「待机」（M-13）"
+    assert win.dashboard.status_title.text() == title_zh, (
+        "运行态状态标题被登记进了重译表：retranslate_all() 会把「录制中」打回登记初值「待机」（M-13）"
+    )
     # 判据二：切语言后运行态按当前 recorder 状态重驱（recorder 未真起进程，但 _running
     # 由 _set_running_ui 的入参驱动，这里保持「录制中」投影不变即可取证）。
     _switch_to_en_us(win)
@@ -1157,9 +1163,7 @@ def test_static_labels_and_derived_title_follow_language_switch(qt_app: QApplica
     assert win.brand_sub.text() == i18n.tr("直播录制 · 控制台") != before["brand"]
     assert win.import_font_btn.text() == i18n.tr("导入字体…") != before["import_font"]
     # 顶栏页标题是派生面（不进登记表）：必须等于「当前激活导航项」去掉 emoji 前缀后的形态。
-    assert (
-        win.page_title.text() == win._nav_buttons["dashboard"].text().split("  ")[-1] != before["page_title"]
-    )  # noqa: SLF001
+    assert win.page_title.text() == win._nav_buttons["dashboard"].text().split("  ")[-1] != before["page_title"]  # noqa: SLF001
     assert win.quality_page.stat_total.title.text() == i18n.tr("录制直播间") != before["stat_total"]
     assert win.quality_page.stat_ok.title.text() == i18n.tr("画质正常") != before["stat_ok"]
     assert win.quality_page.stat_down.title.text() == i18n.tr("画质降级") != before["stat_down"]

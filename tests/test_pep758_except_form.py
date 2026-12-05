@@ -1,7 +1,7 @@
 # 常驻门禁：PEP 758 无括号多异常写法的形态锁（CODE_REVIEW_2026-10-18 §7.11 第③条）。
 #
 # 为什么按源码文本分类：`except A, B:` 与 `except (A, B):` 的 ast.dump 完全相同（「注释检查工具」
-# 盲点①），black / mypy / 注释检查三面对「批量加括号」全隐形，只能靠文本分类 + 计数棘轮。
+# 盲点①），ruff / mypy / 注释检查三面对「批量加括号」全隐形，只能靠文本分类 + 计数棘轮。
 #
 # 三条判据：
 #   ① 全仓 .py 必须被**当前解释器（3.14+）**整树解析——把「3.13 跑 compileall 误报 SyntaxError」固化成锁；
@@ -87,7 +87,7 @@ def test_bare_multiple_except_form_is_not_mass_converted() -> None:
     bare, paren, _illegal = _classify(_scan_roots())
     assert len(bare) >= _BARE_MULTIPLE_BASELINE, (
         f"无括号多异常处理器由基线 {_BARE_MULTIPLE_BASELINE} 降到 {len(bare)}——"
-        "AGENTS.md 明令存量带括号不为对齐而批量改，反向批量加括号同样禁止（black/mypy/注释检查三面对此全隐形）"
+        "AGENTS.md 明令存量带括号不为对齐而批量改，反向批量加括号同样禁止（ruff/ty/mypy/注释检查对此全隐形）"
     )
     # 反向见证：两类形态都必须真实存在，否则分类器失明时上面那条会恒真。
     assert bare, "分类器一个无括号形态都没看到，判据已失效"

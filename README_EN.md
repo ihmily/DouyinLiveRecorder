@@ -55,10 +55,7 @@ Upstream project: [ihmily/DouyinLiveRecorder](https://github.com/ihmily/DouyinLi
    | macOS (Apple Silicon) | `DouyinLiveRecorder-v<version>-macos-arm64-lite.zip` / `-full.zip` |
 
    > The architecture segment for Linux arm64 reads **`aarch64`** — that is what `platform.machine().lower()` actually
-   > returns on that architecture, **not** `arm64`; the package comes out of the four-platform release matrix
-   > (`windows` / `linux` / `linux-arm64` / `macos`). On Linux a lite package is fetched in this order:
-   > `yum` → `apt` → the official month-end build downloaded directly (verified against the asset digest published by
-   > `api.github.com`); only when all of those fail does the app ask you to install ffmpeg manually.
+   > On Linux a lite package is fetched in this order: `yum` → `apt` → the official month-end build downloaded directly (verified against the asset digest published by `api.github.com`); only when all of those fail does the app ask you to install ffmpeg manually.
 2. After extracting, add live-room URLs to `URL_config.ini` inside the `config` folder
 3. Run `DouyinLiveRecorder.exe` to start recording
 
@@ -786,11 +783,12 @@ pip install .[dev]
 ### Code conventions
 
 ```bash
-# Format code (line-length = 120)
-black .
+# Format + import order + deterministic lint (line-length = 120; config in pyproject.toml [tool.ruff])
+python -m ruff format .
+python -m ruff check --select E9,F821,F811,I .
 
-# Sort imports
-isort .
+# Type check (local supplement; per-line `# ty: ignore[rule] - reason` suppressions)
+ty check
 
 # Type check (CI uses mypy; no path argument, scope comes from pyproject.toml [tool.mypy].files)
 mypy
@@ -806,7 +804,7 @@ pytest
 
 > **Comment convention**: module/function docs uniformly use `#` line comments, not triple-quoted `"""` docstrings; functional multiline string literals (templates/SQL) use single quotes + line concatenation instead of `"""`.
 
-> **Five-tool quality gate**: this project uses `mypy` (src + tests) / `basedpyright` (local supplement) / `pytest` (0 warnings) / `black --check` / `isort --check-only` jointly as a quality gate; all-green in CI is a prerequisite for merging. Pass counts and coverage follow the most recent gate output.
+> **Five-tool quality gate**: this project uses `mypy` (src + tests) / `basedpyright` (local supplement) / `pytest` (0 warnings) / `ruff format --check` + `ruff check` / `ty check` jointly as a quality gate; all-green in CI is a prerequisite for merging. Pass counts and coverage follow the most recent gate output.
 
 > **Test note**: `tests/test_web_api.py`'s symlink-related cases (`TestListFiles::test_broken_symlink_skipped` / `test_symlink_outside_skipped`) auto-`pytest.skip` in environments where real symlinks cannot be created (Windows without Developer Mode, some sandboxes) — this is normal and does not indicate a code defect.
 
@@ -960,8 +958,6 @@ This project is open-sourced under the [MIT License](LICENSE). Stars and Forks a
 
 ### v4.7.0 (2026-11-01) — Release-path pinning fully dynamized (node GPG-verified adopt / ffmpeg three-slot build-day official manifests and month-end tag resolution) / runtime pins re-pinned to node v26.13.0 / release-build Linux GUI smoke missing Qt runtime libs fixed / release credential-check false positive eradicated (SEV-2213) / setuptools build floor 84.1.0 and brotli floor 1.2.1 security bumps / CI Linux platform-sensitive tests made platform-agnostic and the POSIX graceful-stop flag added
 
-> This release (v4.7.0, 2026-11-01) is a "release-chain dynamization + release-time defect close-out" cycle: ① **release-path dynamic pinning** - the node slot takes the GPG-verified official SHASUMS as its criterion (`--pin-source adopt`), and the three ffmpeg slots take the build-day official manifest values (advisory slots explicitly acknowledged via `ADVISORY_ADOPT_ACK`, linux resolving the direct link alongside the newest month-end tag), so upstream LTS promotions / rolling updates no longer break releases and the static pin tables are demoted to the fallback baseline; ② **runtime pins re-pinned to upstream node v26.13.0** (Node 26's LTS promotion moved the first-lts pointer, mismatching SHA256 on all four platforms); ③ **release-build and credential-check fixes** - the Linux GUI smoke gains the Qt runtime libs, the release credential check narrows to "same key position" comparison eradicating the SEV-2213 false positive, and the missing POSIX graceful-stop flag is added; ④ **security floors raised** - setuptools build floor 84.1.0 (GHSA-xmj3-9gf7-h52w), brotli declared floor 1.2.1 (PYSEC-2026-4322); ⑤ **three CI Linux platform-sensitive tests made platform-agnostic**. No breaking changes (the runtime dependency list stays at 18 entries). Full root-cause analysis and verification are in [CODE_WIKI.md](CODE_WIKI.md).
-
 > Full entry (the four section bodies on release chain & build, fixes, dependency changes and tests & verification) has been moved verbatim to the [archive volume](docs/changelog/release-notes-history-en.md) (imported: v4.7.0).
 
 ### v4.6.0 (2026-10-18 ~ 2026-10-31) — tkinter GUI stack removed entirely (PySide6 is the only window implementation) / unified ICO icon support (GUI tray, Web tray and page, packaged artifacts) / Web system tray moved to PySide6 and GUI log wrap following the window width / five full code-review rounds with remediation (per-hop SSRF re-checks, dangerous config keys, outbound read caps) / line-ending pinning and date-free regression-lock test filenames / metadata reconciliation and CI tool bumps / repo-wide comment slimming
@@ -983,7 +979,7 @@ This project is open-sourced under the [MIT License](LICENSE). Stars and Forks a
 ### Earlier entries (archived)
 
 Historical release notes have been moved verbatim to [release-notes-history-en.md](docs/changelog/release-notes-history-en.md): v4.0.0 ~ v4.0.9.4 (17 entries) on 2026-09-28, v4.2.0 / v4.1.0 (2 entries) on 2026-10-18, v4.5.0 / v4.4.0 / v4.3.0 (3 entries) on 2026-10-31, and v4.6.0 (1 entry) on 2026-11-04; that volume also restores the trailing `…` / mid-sentence cuts left by the previous trimming pass against the `.workbuddy/docold` baseline (exact rule in its header).
-The root document keeps only the current v4.7.0 summary plus index pointers; the v4.7.0 four-section bodies were imported on 2026-12-03; the full history lives in the archive volume.
+The root document keeps only the latest released v4.7.0 summary plus index pointers; the v4.7.0 four-section bodies were imported on 2026-12-03; the full history lives in the archive volume.
 
 ## 💬 For questions or requests, please open an Issue. Stars and Forks are welcome
 

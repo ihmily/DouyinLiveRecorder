@@ -761,9 +761,9 @@ class TestGetResponseStatus:
         # 整文件下载（对 CDN 是流量事故）而旧断言照样绿，故显式断言请求参数而不只数调用次数。
         mock_client.get.assert_called_once()
         probe_kwargs = mock_client.get.call_args.kwargs
-        assert (
-            probe_kwargs.get("headers", {}).get("Range") == "bytes=0-0"
-        ), f"降级探针必须带 Range: bytes=0-0，实际 headers={probe_kwargs.get('headers')!r}"
+        assert probe_kwargs.get("headers", {}).get("Range") == "bytes=0-0", (
+            f"降级探针必须带 Range: bytes=0-0，实际 headers={probe_kwargs.get('headers')!r}"
+        )
 
     @pytest.mark.asyncio
     async def test_m3u8_head_403_get_also_fails(self) -> None:

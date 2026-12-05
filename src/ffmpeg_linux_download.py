@@ -34,7 +34,7 @@ import tarfile
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
@@ -180,7 +180,7 @@ def open_exclusive(path: str | Path) -> BinaryIO:
 # 三条安装链的统一契约是「失败只返回 False、绝不抛出穿出启动流程」，锁竞争属失败而不是异常。
 # 释放动作在 finally 里；进程被杀后留下的锁由 _take_over_stale_lock 按龄回收。
 @contextlib.contextmanager
-def install_lock(dir_path: str | Path, file_name: str = _LOCK_FILE_NAME) -> Iterator[bool]:
+def install_lock(dir_path: str | Path, file_name: str = _LOCK_FILE_NAME) -> Generator[bool, None, None]:
     lock_path = Path(dir_path) / file_name
     # 归一化键：同一目录的不同写法（尾斜杠、大小写、符号链接别名）必须落到同一个进程内键上，
     # 否则嵌套守卫形同虚设。realpath 不要求路径存在，对「目录还不存在」的调用同样安全。
@@ -574,8 +574,7 @@ def _verify_archive(archive: Path, official: str, dest_dir: Path, source_url: st
         # 首次记账必须 warning（与 Windows master 侧同一档）：这是「本次没有可比对期望值」的唯一书面证据。
         logger.warning(
             i18n.tr(
-                "未取得官方 SHA256，本次为 Linux ffmpeg 首次记录基准（TOFU，等同未校验安装）: "
-                "{file} = {actual}{stale}",
+                "未取得官方 SHA256，本次为 Linux ffmpeg 首次记录基准（TOFU，等同未校验安装）: {file} = {actual}{stale}",
                 file=str(hash_file),
                 actual=current,
                 stale=("（已修剪陈旧基准 " + ", ".join(removed) + "）") if removed else "",

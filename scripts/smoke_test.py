@@ -430,7 +430,7 @@ def write_html_report(results: list[CheckResult], summary: CheckResult, path: st
         f"</style></head><body>\n"
         f"<h1>冒烟测试报告</h1>\n"
         f'<div class="meta">生成时间: {html.escape(str(summary["timestamp"]))} ｜ 耗时'
-        f' {cast(float, summary["elapsed_ms"])}ms</div>\n'
+        f" {cast(float, summary['elapsed_ms'])}ms</div>\n"
         f'<div style="margin-bottom:12px;">\n'
         f'<span class="badge ok">通过 {cast(int, summary["passed"])}</span>\n'
         f'<span class="badge bad">失败 {cast(int, summary["failed"])}</span>\n'

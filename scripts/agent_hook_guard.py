@@ -5,7 +5,7 @@
 # 为什么需要 Hook（而不是只靠 AGENTS.md 文字）：那几条约束原本是「prose + 每次人工执行」的形态，
 # 两种后果都不可接受——① 不可逆：批量重装 venv 依赖时沙箱拦截发生在 pip 已开始卸载之后、包目录
 # 被清空；收尾清理越界会连运行期产物一起删。② 隐形：变异验证标记残留与整文件换行符翻转，对
-# black / mypy / 注释检查三面全不报错；新增 `tests/frontend/*.mjs` 忘登记 ci.yml 同理
+# ruff / ty / mypy / 注释检查全不报错；新增 `tests/frontend/*.mjs` 忘登记 ci.yml 同理
 # （`node --test <文件>` 不会顺带发现同级其他 .mjs）；运行时钉定表（`build_exe.py` 的
 # `_PINNED_RUNTIME_SHA256` / `scripts/check_runtime_pins.py`）改后不跑 check 同理（SEV-10）。
 # 这类判据每次都要执行又容易被忘，正是 Hook 的适用面；本文件只做**判定与反馈**，不引入第二套
@@ -155,7 +155,7 @@ _BARE_WIDE_TOKENS: frozenset[str] = frozenset({".", "./", ".\\", "*", "./*", ".\
 _MUTATION_MARK = "MUTA" + "TION-"
 
 # AGENTS.md「注释检查工具·三个盲点」第 3 条的原文判据，逐字复现给 agent（不自己发明新命令，
-# 否则反馈里的命令与实际门禁口径会漂移）。写成拼接形式只为不超过 black 的 120 行宽，
+# 否则反馈里的命令与实际门禁口径会漂移）。写成拼接形式只为不超过 120 的行宽，
 # 转义后的字面量与文档里那条一致。
 LINE_ENDING_PROBE = (
     'python -c "import pathlib;b=pathlib.Path(f).read_bytes();'
@@ -175,12 +175,12 @@ _RUNTIME_PIN_MESSAGE = (
     "本次写入涉及运行时钉定表（`build_exe.py` 的 `_PINNED_RUNTIME_SHA256` 或"
     " `scripts/check_runtime_pins.py`）。AGENTS.md 要求收尾时必须执行"
     " `python scripts/check_runtime_pins.py` 并记录输出，确保钉定表结构完整"
-    "（空表 / 缺平台 / 缺槽位对 black / mypy / 注释检查三面全隐形，SEV-10）。"
+    "（空表 / 缺平台 / 缺槽位对 ruff / ty / mypy / 注释检查全隐形，SEV-10）。"
     " 闭合标记：changed-without-check → check-observed。"
 )
 
 # 不参与行尾形态判定的目录名：工具生成目录 + 运行期产物目录 + 第三方运行时。
-# 取「pyproject [tool.isort].extend_skip 有的这里也得有」的保守方向（与
+# 取「pyproject [tool.ruff].extend-exclude 有的这里也得有」的保守方向（与
 # scripts/check_annotations.py 的 EXCLUDE_DIRS 同一口径），比那边更严不会误伤；
 # 漂移由 tests/test_agent_hook_guard.py 逐名比对钉住。
 # 为什么用**黑名单**而不是「只查 src/scripts/tests」的白名单：Hook 拿到的常常是绝对路径，
@@ -533,18 +533,18 @@ def check_written_file(path: Path) -> tuple[str, str] | None:
 
     raw = path.read_bytes()
 
-    # P-MUTATION：变异标记残留在生产代码里对 black/mypy/注释检查三面隐形（2026-09-30 实测事故），
+    # P-MUTATION：变异标记残留在生产代码里对 ruff/ty/mypy/注释检查全隐形（2026-09-30 实测事故），
     # 只有用例真跑到那条分支才现形——所以必须在写入当下报。
     if _MUTATION_MARK.encode() in raw:
         return (
             "P-MUTATION",
             f"写入内容里仍有变异验证标记（`{_MUTATION_MARK}`）：AGENTS.md 要求一次性改动当轮还原，"
-            " 并断言 `read_bytes()==原字节`。该残留对 black / mypy / 注释检查全隐形，"
+            " 并断言 `read_bytes()==原字节`。该残留对 ruff / ty / mypy / 注释检查全隐形，"
             " 只会被 tests/test_test_hygiene.py 的 R8 全仓扫描判红。请立即还原改动行。",
         )
 
     # P-LINE-ENDING：本仓约定每个文件行尾形态单一（纯 CRLF 或纯 LF）。整文件重写会静默翻转形态，
-    # ast.parse 与 black 都对此隐形（black 以首个行尾为准）；混存正是「部分重写」留下的指纹。
+    # ast.parse 与 ruff format 都对此隐形（ruff format 以首个行尾为准）；混存正是「部分重写」留下的指纹。
     if path.suffix.lower() == ".py" and not _in_skipped_dir(path):
         crlf = raw.count(b"\r\n")
         lone_lf = raw.count(b"\n") - crlf
@@ -552,12 +552,12 @@ def check_written_file(path: Path) -> tuple[str, str] | None:
             return (
                 "P-LINE-ENDING",
                 "该 .py 文件同时存在 CRLF 与孤立 LF（AGENTS.md「注释检查工具·三个盲点」第 3 条）："
-                " 整文件 write_text 会静默转换行尾，对 ast 比对与 black 全隐形。请用 AGENTS.md 的判据"
+                " 整文件 write_text 会静默转换行尾，对 ast 比对与 ruff format 全隐形。请用 AGENTS.md 的判据"
                 f"（{LINE_ENDING_PROBE}）复核并恢复原本形态：本仓两个读数中原本为 0 的那一项必须仍为 0。",
             )
 
     # P-RUNTIME-PIN：钉定表所在文件（根级 build_exe.py / scripts/check_runtime_pins.py）被修改后，
-    # 收尾必须跑一次 `python scripts/check_runtime_pins.py`——空表 / 缺平台 / 缺槽位对 black /
+    # 收尾必须跑一次 `python scripts/check_runtime_pins.py`——空表 / 缺平台 / 缺槽位对 ruff /
     # mypy / 注释检查三面全隐形（SEV-10），只有该脚本自己能兜住。定位策略（根内精确锚定、
     # 根外末尾分段、跳过工具产物目录）见 _check_runtime_pins_changed 的注释。
     runtime_pin_feedback = _check_runtime_pins_changed(path, segments)

@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def _load_guard() -> ModuleType:
     # scripts/ 不在包路径内，沿用仓内惯例（test_run_gates.py）用 spec_from_file_location 显式加载，
-    # 避免 sys.path 注入被 isort 重排到 import 之前
+    # 避免 sys.path 注入被格式化工具重排到 import 之前
     spec = importlib.util.spec_from_file_location("_agent_hook_guard_probe", ROOT / "scripts" / "agent_hook_guard.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -271,7 +271,7 @@ def test_wide_recursive_delete_is_blocked(command: str) -> None:
 
 
 def test_mutation_marker_residue_is_reported(tmp_path: Path) -> None:
-    # MUTATION 残留对 black / mypy / 注释检查三面全隐形，只有写入当下报才有意义
+    # MUTATION 残留对 ruff / ty / mypy / 注释检查全隐形，只有写入当下报才有意义
     probe = tmp_path / "probe_mutation.py"
     probe.write_bytes(b"x = 1  # " + guard._MUTATION_MARK.encode() + b"  # probe\n")
     verdict = guard.check_written_file(probe)
@@ -497,8 +497,8 @@ def test_command_asset_does_not_duplicate_gate_list() -> None:
 
 
 def test_runtime_pin_file_change_triggers_check_reminder(tmp_path: Path) -> None:
-    # SEV-10：_PINNED_RUNTIME_SHA256 或 check_runtime_pins.py 变更后对 black / mypy / 注释检查
-    # 三面全隐形，只有 check_runtime_pins.py 自己能兜住——PostToolUse 必须在写入当下提醒 agent
+    # SEV-10：_PINNED_RUNTIME_SHA256 或 check_runtime_pins.py 变更后对 ruff / ty / mypy / 注释检查
+    # 全隐形，只有 check_runtime_pins.py 自己能兜住——PostToolUse 必须在写入当下提醒 agent
     probe = tmp_path / "build_exe.py"
     probe.write_text("_PINNED_RUNTIME_SHA256 = {}\n", encoding="utf-8")
     verdict = guard._check_runtime_pins_changed(probe, ["build_exe.py"])

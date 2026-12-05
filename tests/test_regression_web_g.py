@@ -35,7 +35,7 @@ _PLAIN_PWD = "secret123"
 
 def _login(client: object) -> str:
     # 复用 test_web_api.py 的登录样板（固定密码由 fixture 写入）
-    resp = client.post("/api/login", json={"password": _PLAIN_PWD})  # type: ignore[attr-defined]
+    resp = client.post("/api/login", json={"password": _PLAIN_PWD})  # type: ignore[attr-defined]  # ty: ignore[missing-attribute] - 替身动态属性/平台符号
     assert resp.status_code == 200, resp.text
     return cast(str, resp.json()["token"])
 
@@ -244,9 +244,9 @@ class TestWriteSideSensitiveParity:
         assert marker in code, "写侧未判旧值形态（清空路径漏判）"
         segment = code[: code.index(marker)]
         segment = segment[segment.index('old_value = ""') :]
-        assert (
-            "read_config_safe" not in segment
-        ), "old_value 又从脱敏读（read_config_safe）取了：值型凭据会被读成掩码，判定失效"
+        assert "read_config_safe" not in segment, (
+            "old_value 又从脱敏读（read_config_safe）取了：值型凭据会被读成掩码，判定失效"
+        )
         assert "configparser.ConfigParser" in segment, "old_value 未从未脱敏的原始配置读取"
 
 
