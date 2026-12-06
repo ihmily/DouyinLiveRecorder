@@ -6389,3 +6389,23 @@ black 全仓 134 文件全绿、isort 全绿、`check_annotations` 全通过、`
 - **回归锁**:`tests/test_config_io_update_file.py` 新增 2 条 —— `TestSecretRedaction::test_sectionless_comment_only_content_is_not_emptied`(函数级)、`TestBackupSecretHandling::test_sectionless_url_config_backup_is_not_empty`(backup_file 端到端断言副本非 0 字节)。变异验证:临时令新分支恒假 → 两条用例同时转红(`assert '' == '# https://...'` / `assert 'live.douyin.com/...' in ''`),当场还原。
 - **门禁**:`scripts/run_gates.py` 10/10 全绿;全量 pytest 5859 passed / 16 skipped / 8 failed(失败项全在 `tests/test_ci_retry_action.py`,本机无 WSL/bash,环境问题,与本次改动无关);覆盖率门禁复跑读数见当日工作日志。
 - **DoD #2**:不涉及录制链路/选源/ffmpeg 参数/平台解析,无真机录制增量项。
+
+## 2026-12-06 — CI 的 ty 门禁改到装齐依赖的 typecheck job 里跑（static 里的 321 条诊断全是环境假红）(v4.8.0 周期内)
+
+- **触发**：用户粘贴 `Run ty check` 的 CI 日志（`Found 321 diagnostics`，rc=1）要求处置；日志路径是 `/home/runner/work/...`，即 GitHub Actions 的 static job。
+- **分型（本地按同一份代码复现，读数与 CI 逐条吻合）**：`ty check --python <无依赖解释器>` 得 321 条 —— 303 条 `import-not-found`（该 job 只装 ruff/ty，第三方模块全解析不出）；7 条 `missing-union-attribute` + 7 条 `unused-ignore-comment` 属连锁（缺 pytest 时 `pytest.skip()` 的 NoReturn 收窄失效、缺 PySide6 时 Qt 相关 ignore 不再被使用）；4 条 `missing-attribute` 中 2 条 `ctypes.WinDLL` 同属连锁，只有 2 条 `winreg.QueryValueEx` 是真平台差异（runner 是 linux 目标，本机 win32 恒绿）。
+- **改动（CI 归位）**：`ty check` 从 `static` 移入 `typecheck`（该 job 已装 requirements + pytest，解释器即 `python_min` 3.14 = AGENTS「最低线不抬」的 ty 裁决面）；`static` 只装 ruff，job 名改为 `Static Checks (ruff / version / pins / i18n / annotations)`。
+- **改动（解析面钉定）**：`pyproject.toml` 新增 `[tool.ty.environment]`（`python-version = "3.14"` / `python-platform = "win32"`）与 `[tool.ty.src] exclude`（与 `[tool.mypy].exclude` / `[tool.basedpyright].exclude` 同源）。平台不钉时同一份代码在 ubuntu runner（linux）与本机（win32）得出不同结论；扫描面不排除时 ty 会扫进 `.workbuddy/` 的历史基线副本与 `.agents/` 技能脚本（CI 日志里那条 `.agents/.../php-fpm-probe.py` 的 unused-ignore 即由此而来）。
+- **回归锁**：`tests/test_runtime_version_compat.py::test_ci_static_and_type_checks_exercise_python_315` 由「static 必须有 ty check」改为双向 —— `ty check` 必须在 typecheck、且不得留在 static。变异验证×2（把 ty check 加回 static → 「ty 不得留在只装 ruff 的 static」转红；把 typecheck 的 run 换成别的命令 → 「typecheck 缺 ty 类型门禁」转红），均已当轮还原。
+- **验证**：本地复现 321 条 → 归位后 `ty check`（.venv + 配置钉 3.14/win32）`All checks passed`；把 `python-platform` 临时改 linux 后本机立刻复现那 2 条 winreg 诊断（证明该键真生效），改回 win32 即绿。扫描面另做「不漏 + 不越界」双验：`.agents/skills/` 下的探针不再被报，`src/` 与 `src/node_install_probe.py` 的探针照常报（证明 `**/node` 没误伤 `node_install*`）。
+- **门禁**：`scripts/run_gates.py` 11/11 全绿；全量 pytest 仅剩 `tests/test_ci_retry_action.py` 8 条宿主环境失败（本机 PATH 上的 bash 是 WSL 占位壳、无发行版）。
+- **DoD #2**：只动 CI / 类型检查配置与一条回归锁，不涉及录制链路、选源、ffmpeg 参数与平台解析，无真机录制增量项。
+
+## 2026-12-06 — 版本文档同步：v4.8.0 更新日志按六类归纳进 README 双语条目（v4.8.0 周期内，纯文档改动）
+
+- **口径**：以 `CODE_WIKI.md`「更新日志」节的 v4.8.0 条目标题索引 + `docs/changelog/code-wiki-history-zh.md` 的逐字正文为唯一来源，按「新增功能 / 改进、修复的问题、破坏性变更 / 行为变化、依赖变更、仓库维护与文档、测试与验证」六类归纳；只归纳、不新增推断内容。
+- **版本标签**：本周期条目在索引与归档中已写作 `v4.8.0`，全仓无 `4.8.0-dev` 形态，故「`-dev` → 发布号」替换为零命中；`README.md` 原更新日志止于 v4.7.0（未打 tag 未发布口径），本次为**新建**条目而非追加到既有条目。
+- **格式对齐**：新建条目沿用 v4.7.0 / v4.6.0 在根文档时的既有排版——`### vX.Y.Z (起 ~ 止) — 摘要一行的「 / 」分条` + 概述引用块 + 六个加粗小节的条目列表；英文侧小节标题沿用归档卷既有译法（New Features / Improvements、Fixes、Breaking Changes / Behavior Changes、Dependency Changes、Repo Maintenance & Docs、Tests & Verification）。
+- **归档指针连带修正**：`README.md` / `README_EN.md` 末段原写「根文档只保留最近发布版本 v4.7.0 的概要与索引指针」，与新增的完整条目冲突，改为「保留当前版本 v4.8.0 的完整条目 + v4.7.0 及更早版本的概要与索引指针」（EN 同义）。
+- **信息完整性**：两文件条目顺序（新增功能 → 修复 → 破坏性变更 → 依赖 → 维护 → 测试）、小节层级与条目数逐项对应；专有名词沿用既有英文译法（PyO3 hotspot migration Phase 1、maturin build backend、NO_PROXY、sectionless config backups 等）。
+- **DoD 豁免**：纯文档改动执行 1+4+6；未改动任何代码、配置与依赖清单。

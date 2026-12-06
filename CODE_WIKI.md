@@ -1711,6 +1711,10 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 > **本节索引**：以下条目的逐字正文已于 2026-10-31 迁入 [归档卷](docs/changelog/code-wiki-history-zh.md) 的「迁入：当前发布周期」一节；本节仅保留标题索引，按标题原文可在归档卷检索。
 >
 
+### v4.8.0 (2026-12-06) — 版本文档同步：本节 v4.8.0 更新日志按「新增功能 / 缺陷修复 / 破坏性变更 / 依赖变更 / 仓库维护 / 测试与验证」六类归纳进 `README.md` 的 v4.8.0 条目（新建，非替换；版本标签沿用 4.8.0，本周期无 `-dev` 形态），英文同步 `README_EN.md`，根文档归档指针由「只保留 v4.7.0 概要」改为「保留当前版本完整条目」
+
+### v4.8.0 (2026-12-06) — CI 的 ty 门禁归位：从只装 ruff 的 static 移入装齐 requirements + pytest 的 typecheck（原处 321 条诊断全是环境假红），解析面由 `[tool.ty.environment]` 钉死 python 3.14 / win32、扫描面与 mypy 同源排除；回归锁改双向并变异验证×2
+
 ### v4.8.0 (2026-12-06) — 质量门禁工具链切换：black/isort 由 Ruff 0.17.6 接管（格式 + 导入序 + E9/F821/F811），新增 ty 1.2.0 类型门禁（逐行带理由抑制，变异验证抓未定义名）；Pytype 因上游拒绝 Python >3.12 备案不进门禁；62 个 .py 重排 AST 等价、门禁/回归锁/CI/pre-commit 全链路同步
 
 ### v4.8.0 (2026-12-02) — 无节配置文件的备份不再落成 0 字节：`_redact_ini_secrets` 在「解析成功但节数为 0」时退回逐行通道，主播全注释后的 URL_config.ini 备份由 0B 恢复为原行结构（2 条回归锁 + 变异验证）

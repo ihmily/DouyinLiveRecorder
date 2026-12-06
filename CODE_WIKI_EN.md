@@ -1626,6 +1626,10 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 > **Section index**: the verbatim bodies below were moved to the [archive volume](docs/changelog/code-wiki-history-en.md) ("Imported: current release window") on 2026-10-31; this section keeps only the heading index. Search the archive by the original heading text.
 >
 
+### v4.8.0 (2026-12-06) - Version-doc sync: this section's v4.8.0 entries condensed into six categories (new features / fixes / breaking changes / dependency changes / repo maintenance / tests & verification) and written as a new v4.8.0 entry in README.md (created, not replaced; labels stay at 4.8.0 since this window has no `-dev` form), mirrored into README_EN.md, and the root-document archive pointer changed from "only the v4.7.0 summary" to "the current version's full entry"
+
+### v4.8.0 (2026-12-06) - CI ty gate relocated: moved out of the ruff-only static job into the dependency-complete typecheck job (the 321 diagnostics there were all environmental false reds); resolution surface pinned to python 3.14 / win32 via `[tool.ty.environment]`, scan surface excludes mirror mypy; regression lock made two-way with mutation x2
+
 ### v4.8.0 (2026-12-06) - Quality gate toolchain switch: Ruff 0.17.6 takes over black/isort (format + import order + E9/F821/F811), new ty 1.2.0 type gate (per-line justified suppressions, mutation-verified against undefined names); Pytype recorded as blocked (upstream rejects Python >3.12) and excluded from executable gates; 62 .py files reformatted with AST equivalence, full sync across gates/regression locks/CI/pre-commit
 
 ### v4.8.0 (2026-12-02) - Backups of sectionless config files no longer land as 0 bytes: `_redact_ini_secrets` falls back to the line-wise channel when parsing succeeds with zero sections, restoring the fully commented-out URL_config.ini backup from 0B to its original line structure (2 regression locks + mutation check)

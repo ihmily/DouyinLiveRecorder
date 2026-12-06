@@ -36,7 +36,7 @@
 > 配置摘录自 `pyproject.toml [tool.*]`，配置本体才是事实源；门禁命令见「格式化命令」。
 
 - **Ruff（格式 + 导入序）**: `line-length = 120`、`target-version = "py314"`、`include = ["*.py", "*.pyi"]`（Markdown 代码块不参与）；lint 只收确定性错误 `E9`/`F821`/`F811` 与导入序 `I`，其余规则与项目既有风格系统性冲突（见 pyproject 注释）。排除清单与 mypy/basedpyright 同源（`.agents`/`.workbuddy`/`typings`/运行期产物等，完整清单见配置本体）。
-- **ty（类型补充门禁）**: `[tool.ty.rules]` 只全局 ignore 三类已实证冲突项；其余诊断一律逐行 `# ty: ignore[规则] - 理由` 抑制，禁止把整条规则设为 ignore 来掩盖新增问题。Pytype 上游 2024.10.11 拒绝 Python >3.12（本仓 >=3.14），**不进可执行门禁**，仅作备案。
+- **ty（类型补充门禁）**: `[tool.ty.rules]` 只全局 ignore 三类已实证冲突项；其余诊断一律逐行 `# ty: ignore[规则] - 理由` 抑制，禁止把整条规则设为 ignore 来掩盖新增问题。解析面由 `[tool.ty.environment]` 钉死（`python-version = "3.14"` / `python-platform = "win32"`），CLI 不重复传参；CI 侧跑在装齐 requirements + pytest 的 typecheck job——ty 对解析不出的 import 是**硬错误**，装在只装 ruff 的 static job 里会得到 303 条 import-not-found 假红并连带 unused-ignore（2026-12-06 实测）。Pytype 上游 2024.10.11 拒绝 Python >3.12（本仓 >=3.14），**不进可执行门禁**，仅作备案。
 - **mypy**: `python_version = "3.14"`（最低支持版本）；**不带路径参数**（范围取 `[tool.mypy].files`）；平台双跑 `mypy --platform linux` / `mypy --platform win32`，CI 另跑一趟 `mypy --python-version 3.15`。typings/ 存根告警见 dlr-dev-playbook `references/static-check-adjudication.md`。
 - **except 多异常写法**: 本仓统一 `except A, B:`（PEP 758 无括号）。新增写无括号，存量不为对齐而批量改；需 `as` 绑定时回退加括号。
 

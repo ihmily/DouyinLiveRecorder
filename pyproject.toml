@@ -352,6 +352,56 @@ invalid-ignore-comment = "ignore"
 redundant-cast = "ignore"
 invalid-argument-type = "ignore"
 
+[tool.ty.environment]
+# 解析面必须显式钉定，否则同一份代码跟着运行环境漂移：本机是 win32 + .venv，
+# CI runner 是 linux，不钉时「本地全绿」根本推不出「CI 会绿」。2026-12-06 实测同一份
+# 代码两处读数分歧：① 目标平台（CI 那侧）为 linux 时 winreg.QueryValueEx 被判成
+# missing-attribute，本机 win32 恒绿（typeshed 按平台给成员）；② python 版本跟着
+# 解释器漂移（CI 的 static job 是 3.15、typecheck job 是 3.14）。
+# · python-version 取 3.14 = AGENTS「最低线不抬」：3.15 语义由 CI 的
+#   `mypy --python-version 3.15` 追加趟覆盖，ty 不重复承担；
+# · python-platform 钉 win32：本仓 Windows 专属 API（winreg / ctypes.WinDLL /
+#   subprocess.STARTUPINFO）密集，按 linux 目标裁决会把正常调用判成 missing-attribute；
+#   linux 一侧的符号面由 `mypy --platform linux` 覆盖。两值都写在这里，CLI 不重复传参。
+python-version = "3.14"
+python-platform = "win32"
+
+[tool.ty.src]
+# 检查范围与 [tool.mypy].exclude / [tool.basedpyright].exclude 同源（本地工具生成目录、
+# 运行期产物、存根与运行时二进制目录都不进类型检查）。不排除时 ty 会把 .workbuddy 下的
+# 历史基线副本与 .agents 的技能脚本一并扫进来——2026-12-06 CI 日志里那条
+# `.agents/.../php-fpm-probe.py` 的 unused-ignore 正来自这种越界扫描。
+exclude = [
+    "**/node",
+    "**/ffmpeg",
+    "**/typings",
+    "**/build",
+    "**/dist",
+    "**/__pycache__",
+    # 运行期产物目录（与 .gitignore/.dockerignore 同源维护）
+    "**/downloads",
+    "**/recordings",
+    "**/logs",
+    "**/backup_config",
+    # 本地工具生成目录（与 .gitignore/.dockerignore 同源维护，防误扫描）
+    "**/.qoder",
+    "**/.qoder-credits",
+    "**/.agents",
+    "**/.workbuddy",
+    "**/.codebuddy",
+    "**/.trae",
+    "**/.pnpm-store",
+    "**/.npm-cache",
+    "**/.dsh-validation",
+    "**/.ego-browser-test",
+    "**/.plugin-src",
+    "**/.tmp-dps-extract",
+    "**/.v2c",
+    "**/.superpowers",
+    "**/.mimosa",
+    "**/pytest-cache-files-*",
+]
+
 [tool.basedpyright]
 # basedpyright 类型检查配置（本地补充门禁，CI 裁决仍以 mypy 为准）。
 # venvPath 用工作区相对路径指向 .venv：basedpyright 不支持 ${env:...} / ~ 展开，配置里也不

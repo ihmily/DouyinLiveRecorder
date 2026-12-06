@@ -204,8 +204,14 @@ def test_ci_static_and_type_checks_exercise_python_315() -> None:
     # Ruff 的 target-version 只写在 pyproject（单最低线 3.14），CI 显式跑门禁块命令不重述参数；
     # 3.15 的语义覆盖由下方 typecheck job 的 `mypy --python-version 3.15` 承担。
     assert "ruff format --check" in static_runs, "static 缺 ruff 格式门禁"
-    assert "ty check" in static_runs, "static 缺 ty 类型门禁"
+    # [2026-12-06 修订] ty 不再留在 static：该 job 只装 ruff，而 ty 按**真实 Python 环境**
+    # 解析第三方 import，缺 requirements 时全仓 import-not-found（实测 303 条），逐行
+    # `# ty: ignore` 还会因诊断消失退化成 unused-ignore——「环境不全就判红」的门禁等于没有门禁。
+    # 现与 mypy 同处 typecheck（装齐 requirements + pytest），基准取 python_min 3.14
+    # （AGENTS「最低线不抬」的 ty 裁决面），3.15 语义仍由下面这趟 mypy 追加覆盖。
+    assert "ty check" not in static_runs, "ty 不得留在只装 ruff 的 static（缺依赖即假红）"
     typecheck_runs = _step_runs(_job(CI_FILE, "typecheck"))
+    assert "ty check" in typecheck_runs, "typecheck 缺 ty 类型门禁"
     assert "--python-version 3.15" in typecheck_runs, "缺 3.15 语义的 mypy 复核趟"
     assert re.search(r"(?m)^\s*mypy\s*$", typecheck_runs), "最低版本基准趟（无参 mypy）不可被顶掉"
 

@@ -4,14 +4,15 @@
 
 ## 💡 简介
 
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python Version](https://img.shields.io/badge/python-v3.14%2B-blue?logo=python)](https://www.python.org/downloads/)
 [![Node.js Version](https://img.shields.io/badge/node.js-LTS_v24%2B-blue?logo=node.js)](https://nodejs.org/en/download)
 [![FFmpeg Version](https://img.shields.io/badge/ffmpeg-v9.0%2B-blue?logo=ffmpeg)](https://www.ffmpeg.org/download.html)
+[![Docker Version](https://img.shields.io/badge/docker-v20.10%2B-blue?logo=docker)](https://docs.docker.com/get-docker/)
 [![Supported Platforms](https://img.shields.io/badge/platforms-Windows%7CLinux%7CmacOS-blue)](https://github.com/y123ao6/DouyinLiveRecorder)
 [![GitHub issues](https://img.shields.io/github/issues/y123ao6/DouyinLiveRecorder)](https://github.com/y123ao6/DouyinLiveRecorder/issues)
 [![Latest Release](https://img.shields.io/github/v/release/y123ao6/DouyinLiveRecorder)](https://github.com/y123ao6/DouyinLiveRecorder/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/y123ao6/DouyinLiveRecorder/total)](https://github.com/y123ao6/DouyinLiveRecorder/releases/latest)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/y123ao6/DouyinLiveRecorder)](https://github.com/y123ao6/DouyinLiveRecorder/stargazers)
 
 一款**简易**的可循环值守的直播录制工具，基于 FFmpeg 实现多平台直播源录制，支持自定义配置录制以及直播状态推送。
@@ -934,6 +935,46 @@ brew install node
 
 ## ⏳ 更新日志
 
+### v4.8.0 (2026-11-07 ~ 2026-12-06) — PyO3 热点迁移 Phase 1（Rust 扩展 src._dlr_core + maturin 构建后端，六函数下沉，最高 8.52x）/ 质量门禁工具链切换为 Ruff 0.17.6 + ty 1.2.0（CI 的 ty 门禁归位 typecheck）/ NO_PROXY 崩溃双层加固（启动期环境归一化 + httpx 构造点显式代理解析）/ 运行时兼容范围扩到 Python 3.15 与 Node.js 26.13.0 / 无节配置备份不再落成 0 字节 / 侧栏偏好下拉滚轮误切修复 / i18n 四语目录 1206 → 913 键 / 平台数表述统一为 51 与元数据同源对账
+
+> 本版本（v4.8.0，2026-11-07 ~ 12-06）是一次「热点下沉 + 工具链换代」周期：① **Rust 加速落地**——新增 PyO3 扩展 `src._dlr_core`（abi3-py314 单产物覆盖 3.14/3.15）与 maturin 构建后端，六函数下沉、扩展缺失时降级纯 Python 且调用点零改动，差分 1006 用例锁语义，性能基线全部不劣化（最高 8.52x）；② **质量门禁工具链换代**——black / isort 由 Ruff 0.17.6 接管（格式 + 导入序 + E9/F821/F811/I），新增 ty 1.2.0 类型门禁，CI 的 `ty check` 从只装 ruff 的 static 归位到装齐依赖的 typecheck；③ **NO_PROXY 崩溃双层加固**——启动期进程环境归一化 + 全部 httpx 构造点 `trust_env=False` 显式环境代理解析；④ **兼容范围与文档同源**——运行时声明扩到 Python 3.15 / Node.js 26.13.0，平台数统一为 51，i18n 四语目录与元数据完成对账；⑤ **缺陷收口**——无节配置备份不再落成 0 字节、侧栏偏好下拉滚轮不再误切、CI 的 ty 假红根治。**存在行为变化与依赖面变更（开发工具链、构建后端、代理环境变量口径）**，见下方专节。详细根因与验证见 [CODE_WIKI.md](CODE_WIKI.md)。
+
+**✨ 新增功能 / 改进**
+- **PyO3 热点迁移 Phase 1**：新增 `rust/` crate（abi3-py314 单产物覆盖 3.14/3.15，`rust-toolchain.toml` 钉 1.100.1）与 `src/_dlr_core.pyi` 类型存根；六函数（URL 匹配 / 归一化）下沉，crate 内置 urlsplit 3.14 复刻子集（括号失配、IPv4 入括号、IPvFuture、NFKC 注入等非法形态在构造期报错）与 rstr 字符类翻译器；Python 侧派发头在 `_dlr_core_mod` 缺失时走纯 Python 原体，调用点零改动。
+- **构建与打包链同步接入扩展**：`[build-system]` 切 maturin 并以 `[tool.maturin]` 对账原 setuptools 发行面（基线 wheel 80 项零缺失，唯一新增 `src/_dlr_core.pyd`）；CI 新增 `rust-ext` job（强制编译扩展后跑差分与 `cargo test`，纳入 ci-summary）；Dockerfile 构建段 rustup 引导 + pip wheel + `.so` 提取、运行段并入 `/app/src`；`build_exe.py` 的 `hidden_common` 显式收 `src._dlr_core`。
+- **运行时兼容范围扩到 Python 3.15 / Node.js 26.13.0**：声明、CI 双矩阵、Docker 双构建参数与回归锁同时覆盖新旧两端。
+- **类型检查门禁换代**：Ruff 0.17.6 接管原 black / isort（`ruff format` + `ruff check --select E9,F821,F811,I`），新增 ty 1.2.0 逐行带理由抑制的类型门禁（`[tool.ty.environment]` 钉 python 3.14 / win32，扫描面与 mypy 同源排除）；`.pre-commit-config.yaml` 与 `ci.yml` 常量同批切换，Pytype 因上游拒绝 Python >3.12 仅备案、不进可执行门禁。
+
+**🐛 修复的问题**
+- **httpx 0.28.1 NO_PROXY 方括号 IPv6 崩溃（测试侧）**：`urllib.getproxies()` 把 `NO_PROXY` 中的 `[::1]` 原样交给 httpx，落成非法 bypass 挂载键 `all://*[::1]`，凡 `trust_env=True` 且 `proxy=None` 的客户端构造即抛 `InvalidURL`；`tests/conftest.py` 新增 `normalize_no_proxy_value` 并在 `pytest_configure` 收集前归一化 `NO_PROXY` / `no_proxy` 两名，41 条宿主环境既有失败转绿。
+- **同一崩溃的生产侧双层加固**：新增 `src/proxy.py` 归一化单一事实源（`main.py` 模块级调用覆盖 CLI / Web / 录制子进程，GUI 由 `src/gui_qt/app.py::main` 自调），6 个 httpx 构造点统一 `trust_env=False` + 显式环境代理解析；逐跳钩子改拿有效代理，保住「是否经代理」的 SSRF 判定口径。真网验证 `pypi.org` 200 / HTTP/2、公共测试流经 `select_source_url` 探针原样返回。
+- **无节配置文件的备份不再落成 0 字节**：`ConfigParser.read_string` 对「全文件只有注释 / 空行」不报错且节数为 0，`_redact_ini_secrets` 按节通道输出空串 → `backup_file` 落 0 字节副本（主播全注释暂停后 6 份备份全空，从备份恢复即丢整份 URL 列表）；解析成功但节数为 0 时退回逐行通道，70B/2 行恢复为原行结构，新增 2 条回归锁（函数级 + 端到端非 0 字节）。
+- **侧栏偏好下拉的滚轮误切**：`ArrowComboBox` 的 `WheelFocus` 使滚动侧栏时鼠标划过就改掉界面主题 / 缩放 / 语言 / 字体；改 `StrongFocus` 并新增 `wheelEvent`——未聚焦时 `event.ignore()` 把事件交还外层滚动区，聚焦后保留原生切换，四条判据锁「选中后才切换」。
+- **CI 的 ty 门禁假红根治**：`static` job 只装 ruff / ty，321 条诊断中 303 条为 `import-not-found`、其余多为缺 pytest / PySide6 的连锁，仅 2 条 `winreg` 属真平台差异；`ty check` 移入装齐 requirements + pytest 的 `typecheck`（`static` 更名并只装 ruff），回归锁改双向并变异验证×2。
+
+**⚠️ 破坏性变更 / 行为变化**
+- **开发工具链替换（black / isort → Ruff + ty）**：本地格式化 / 导入序 / 类型检查命令随之更换，`[tool.black]` / `[tool.isort]` 两整段删除、排除清单并入 `[tool.ruff].extend-exclude`；运行时依赖与使用方 API 零变化。
+- **构建后端由 setuptools 切至 maturin**：`[build-system] requires` 改为 `maturin>=1.9,<2`，原 `setuptools>=84.1.0` 加固下限转历史注（防误回退）；打包产物按基线 wheel 清单逐项对账无缺失。
+- **代理与环境变量口径收紧（已登记取舍）**：`SSL_CERT_FILE` / `SSL_CERT_DIR` / `.netrc` 不再被隐式读取（产品 SSL 控制面是 config.ini）；`NO_PROXY` bypass 不再由 httpx 应用于经代理请求（内网目标由 SSRF 守卫前置拦截）；http / https 分设代理收敛为单代理；回滚方式为 revert 对应变更集。
+- **侧栏偏好下拉的滚轮语义收紧**：未聚焦时滚轮不再切换选项，而是继续滚动外层侧栏（点击 / Tab 聚焦后行为不变）。
+
+**📦 依赖变更**
+- **开发依赖两删两增**：`[project.optional-dependencies].dev` 删 `black>=23.0.0`、`isort>=5.12.0`，增 `ruff>=0.17.6`、`ty>=1.2.0`（其余 5 条不变）；`uv.lock` 随之重算（ruff / ty 入锁，black / isort 出锁），egg-info 的 `[dev]` 节与源清单同步重生。
+- **构建依赖**：`[build-system]` 由 setuptools 改为 maturin；Rust crate 侧依赖 `unicode-normalization`，不进 `requirements.txt`。
+- **运行时依赖清单零改动**：仍 18 条、包名集合不变，CI 条数断言不受影响。
+
+**🛠️ 仓库维护与文档**
+- **平台数表述统一为 51**：pyproject description、AGENTS.md、Dockerfile LABEL 与 CODE_WIKI 双语共 10 处描述性文案由「60+」改为 51，egg-info 重生并同步内嵌 README 正文。
+- **i18n 四语目录全量对账**：四文件原键集 1206 条逐项相等，经三道甄别后保留 62、移除 294（tkinter 退役后的 Tk 形态词条、消息模板化后的旧裸碎片与前端自管重复键），替换 1 条源文变更的构建串（补 `{lite_zip_name}` / `{full_zip_name}` 占位符），终态 913 键、`zh_CN.mo` 重编并验证 gettext 加载。
+- **元数据同源对账**：以 `pyproject.toml` 为唯一事实源核对 19 个目标文件零漂移，另修 6 处获批更正（ci.yml 两处 FastAPI 旧称更正为 Starlette、`build_exe.py` 两处 `web_host` 默认值注释、CODE_WIKI 双语归档索引补记 v4.6.0 迁入）。
+- **Skill 与归档卷同步**：`comment-refactor-at-scale` 的 description 由 1314 压缩至 1000 字符（1024 限额内），Skill 恢复可用清单；新增 PyO3 Phase 1 行为契约规格 `docs/rust-acceleration/spec-phase1-url-matching.md`，双语归档卷与目录树补 `rust/` 条目及本轮更新日志索引。
+
+**🧪 测试与验证**
+- **差分与变异**：`tests/test_differential_rust_core.py` 差分 1006 用例全绿（共享 URL 语料含 urlsplit 3.14 实测角例），变异×2 与效应精确吻合（标签边界 → 4 failed、端口越界 → 2 failed），`cargo test` 5/5。
+- **性能基线（2026-11-29 本机同轮 timeit，µs/次）**：`is_recordable_url` 3.01 → 0.35（8.52x）、`contains_url` 2.99x、`get_quality_code` 2.17x、`clean_name` 2.02x、`stream_path_suffix` 1.57x、`host_in_platform_list` 1.46x、`host_matches_labels` 1.03x，全部不劣化。
+- **门禁读数**：`run_gates.py` 由 10/10 升至 11/11 全绿；全量 pytest 4847 passed / 16 skipped / 0 警告（宿主 `NO_PROXY` 原样，2026-11-07）与 5859 passed / 16 skipped（2026-12-02，仅 `tests/test_ci_retry_action.py` 8 条宿主环境失败）；覆盖率 84.63% → 快照 84.69%（67 模块全达标）；mypy 双平台 247 文件零问题、basedpyright 0/0/0、`ty check` All checks passed。
+- **真机 / 端到端**：真网增量覆盖客户端构造、代理解析与选源探针（`pypi.org` 200 / HTTP/2、公共 HLS 测试流 PASS）；GUI Qt 两个测试文件 65 passed；本轮不改 ffmpeg 参数与平台解析，直播间 ffmpeg 拉流录制无增量项。
+
 ### v4.7.0 (2026-11-01) — 发布链钉定全面动态化（node GPG 验签 adopt / ffmpeg 三槽当日官方清单与月末标签解析）/ 运行时钉定随 node v26.13.0 重钉 / 发布构建 Linux GUI 冒烟缺装 Qt 运行库修复 / 发布目录凭据校验误报根治（SEV-2213）/ setuptools 构建下限 84.1.0 与 brotli 下限 1.2.1 安全抬升 / CI Linux 平台敏感用例转平台无关与 POSIX 优雅停止标记补置
 
 > 完整条目（发布链与构建 / 修复的问题 / 依赖变更 / 测试与验证四节正文）已逐字迁入 [归档卷](docs/changelog/release-notes-history-zh.md)（迁入：v4.7.0）。
@@ -957,7 +998,7 @@ brew install node
 ### 更早的更新日志（已归档）
 
 历史发布说明已逐字迁出至 [release-notes-history-zh.md](docs/changelog/release-notes-history-zh.md)：v4.0.0 ~ v4.0.9.4（17 条）于 2026-09-28 迁出，v4.2.0 / v4.1.0（2 条）于 2026-10-18 续迁，v4.5.0 / v4.4.0 / v4.3.0（3 条）于 2026-10-31 续迁，v4.6.0（1 条）于 2026-11-04 续迁；该卷按 `.workbuddy/docold` 基线回补了上一轮粗剪留下的行尾 `…` / 句中截断（口径见其卷首）。
-根文档只保留最近发布版本 v4.7.0 的概要与索引指针；v4.7.0 四节正文于 2026-12-03 续迁；完整历史见归档卷。
+根文档保留当前版本 v4.8.0 的完整条目，以及 v4.7.0 及更早版本的概要与索引指针；v4.7.0 四节正文于 2026-12-03 续迁；完整历史见归档卷。
 
 ## 💬 有问题或者需求可以向我提 Issue，欢迎 Star 与 Fork
 

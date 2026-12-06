@@ -197,7 +197,7 @@ jobs:
   # 各项检查都是「秒级、零运行时依赖」，合并进同一 job 可省去多次 runner 冷启动
   # （约 30~60s），同时用独立 step 名保留清晰的失败归因。
   static:
-    name: Static Checks (ruff / ty / version / pins / i18n / annotations)
+    name: Static Checks (ruff / version / pins / i18n / annotations)
     needs: setup
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -216,13 +216,15 @@ jobs:
             pyproject.toml
 
       # 版本号在调用处的 with 里展开为字面量，再进入 retry 动作执行（无隐式 env 依赖）
+      # ty 不装在这个 job：它对「解析不出 import」是硬错误，只装 ruff 的环境跑不出真结论，
+      # 现已随 `ty check` 一并移入 typecheck job（理由见该 job 的 Run ty check 步骤）。
       - name: Install lint tools
         uses: ./.github/actions/retry
         with:
-          label: pip 安装 lint 工具（ruff / ty）
+          label: pip 安装 lint 工具（ruff）
           command: >-
             python -m pip install --upgrade pip
-            && pip install "ruff==${{ needs.setup.outputs.ruff_version }}" "ty==${{ needs.setup.outputs.ty_version }}"
+            && pip install "ruff==${{ needs.setup.outputs.ruff_version }}"
 
       # 命令与 AGENTS.md「格式化命令」块逐字对齐。Ruff 2026-12-06 起接管
       # 原 black（格式）+ isort（导入序）：line-length / target-version / include /
@@ -238,10 +240,11 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m ruff check --select E9,F821,F811,I .
 
-      - name: Run ty check
-        env:
-          PYTHONUTF8: "1"
-        run: ty check
+      # [2026-12-06 迁出] 原先此处有一道 `ty check`，但它在这里恒为假红：本 job 只装 ruff，
+      # ty 按**真实 Python 环境**解析第三方 import，缺 requirements 时数千行代码全被判成
+      # import-not-found（实测 303 条），并因类型退化成 Unknown 连锁丢掉 NoReturn 收窄
+      # （pytest.skip 之后的断言被当成「可能为 None」），另有 7 条「ignore 未被使用」告警。
+      # 现移入 typecheck job（装齐 requirements + pytest，且解释器就是 AGENTS 裁决用的 3.14）。
 
       # 校验「版本号单一事实源」：pyproject.toml 为准，
       # main.py / src/web_api.py 动态读取、Dockerfile 经 APP_VERSION 注入
@@ -384,7 +387,7 @@ jobs:
   # session_id 未定义 —— 均为运行时 NameError）完全逃逸，故此处扩到全量代码；
   # tests/ 同步纳入是因为「声明了 `mypy tests/` 门禁却只靠自觉执行」已被证明会漂移。
   typecheck:
-    name: Type Check (mypy, py${{ needs.setup.outputs.python_min }})
+    name: Type Check (ty / mypy, py${{ needs.setup.outputs.python_min }})
     needs: setup
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -409,10 +412,22 @@ jobs:
       - name: Install dependencies
         uses: ./.github/actions/retry
         with:
-          label: pip 安装依赖（requirements + mypy + pytest）
+          label: pip 安装依赖（requirements + ty + mypy + pytest）
           command: >-
             python -m pip install --upgrade pip
-            && pip install -r requirements.txt "mypy==${{ needs.setup.outputs.mypy_version }}" "pytest==${{ needs.setup.outputs.pytest_version }}"
+            && pip install -r requirements.txt "ty==${{ needs.setup.outputs.ty_version }}" "mypy==${{ needs.setup.outputs.mypy_version }}" "pytest==${{ needs.setup.outputs.pytest_version }}"
+
+      # ty 与本 job 的 mypy 同环境是有意的：ty 不做「解析不出 import 就降级」，
+      # 缺 requirements 时第三方模块一律 import-not-found（2026-12-06 在 static job
+      # 实测 303 条），且 Unknown 化会让 pytest.skip/fail 的 NoReturn 收窄失效、
+      # 逐行 `# ty: ignore` 因诊断消失而变成 unused-ignore。挪进来后解析面与本机一致：
+      # 解释器取 python_min（3.14，AGENTS「最低线不抬」的 ty 裁决基准）。
+      # 平台解析面由 pyproject [tool.ty.environment] 钉死为 win32（本仓 Windows 专属 API
+      # 密集），不随 ubuntu runner 漂到 linux 目标。
+      - name: Run ty check
+        env:
+          PYTHONUTF8: "1"
+        run: ty check
 
       # 平台双跑第一步：不带路径参数，范围由 pyproject [tool.mypy].files 定义（本地同款命令）；
       # ubuntu runner 上即 linux 目标。
