@@ -73,7 +73,7 @@ The hand-maintained sources are the **5** root documents (`AGENTS.md` plus the C
 - **Description**: A live-stream recorder for 51 platforms (Douyin, TikTok, YouTube, Kuaishou, etc.), with looped recording, multi-room recording and message push
 - **Version**: 4.8.0 (single source of truth: `pyproject.toml`)
 - **Python**: >=3.14 (compatible through 3.15; source of truth `pyproject.toml [tool.douyin-live-recorder]`, regression lock `tests/test_runtime_version_compat.py`)
-- **Node.js**: both 24.22.2 / 26.13.0 LTS lines are supported (CI runs tests and runtime detection on both; Docker switches via `NODE_MAJOR`)
+- **Node.js**: both 24.22.2 / 26.14.0 LTS lines are supported (CI runs tests and runtime detection on both; Docker switches via `NODE_MAJOR`)
 - **Author / License**: y123ao6 / MIT
 - **Entry points**: `douyin-recorder` → `main:main`; `douyin-recorder-gui` → `gui:main`; `douyin-recorder-web` → `web:main`
 - **Project URL**: [GitHub](https://github.com/y123ao6/DouyinLiveRecorder)
@@ -1058,7 +1058,7 @@ Disabling this option keeps the manually entered name unchanged.
 
 - Python 3.14 / 3.15 (floor 3.14; 3.13 and below cannot parse PEP 758 parenthesized-free multi-except syntax)
 - FFmpeg
-- Node.js 24 / 26 LTS (verified on 24.22.2 / 26.13.0)
+- Node.js 24 / 26 LTS (declared range 24.22.2 / 26.14.0, covered by the CI dual-line matrix)
 
 #### Install Dependencies
 
@@ -1625,6 +1625,10 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 
 > **Section index**: the verbatim bodies below were moved to the [archive volume](docs/changelog/code-wiki-history-en.md) ("Imported: current release window") on 2026-10-31; this section keeps only the heading index. Search the archive by the original heading text.
 >
+
+### v4.8.0 (2026-12-06) - Automatic upstream-drift follow: node picks the newest LTS within the declared majors, ffmpeg-linux month-end resolution takes the highest stable generation; upstream version/hash bumps no longer need a human pin-table edit, and the static table becomes the offline fallback baseline; full body in the [archive](docs/changelog/code-wiki-history-en.md)
+
+### v4.8.0 (2026-12-06) - Runtime pins re-pinned to upstream node v26.14.0 + the online-manifest signature criterion widened from a single key to the official 8-key release set; ffmpeg bumped to 9.1 on all three platforms (BtbN's month-end tag now ships 9.1 only, silently invalidating the old glob); full body in the [archive](docs/changelog/code-wiki-history-en.md)
 
 ### v4.8.0 (2026-12-06) - Version-doc sync: this section's v4.8.0 entries condensed into six categories (new features / fixes / breaking changes / dependency changes / repo maintenance / tests & verification) and written as a new v4.8.0 entry in README.md (created, not replaced; labels stay at 4.8.0 since this window has no `-dev` form), mirrored into README_EN.md, and the root-document archive pointer changed from "only the v4.7.0 summary" to "the current version's full entry"
 

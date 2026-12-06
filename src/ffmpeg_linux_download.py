@@ -63,8 +63,8 @@ _OFFICIAL_DOC_MAX_BYTES = 2 * 1024 * 1024
 # 随机后缀由内联块 unique_path 追加；实际写入一律走 open_exclusive（O_CREAT|O_EXCL|O_NOFOLLOW）。
 _TEMP_ARCHIVE_PREFIX = "ffmpeg_linux_native_temp"
 _TEMP_ARCHIVE_SUFFIX = ".tar.xz"
-# 单次下载的字节上限（本模块此前有重试、无量）。BtbN 的 linux*-gpl tar.xz 当前约
-# 100MB，取 512MiB 给上游构建增长留余量；与另两条链同值但各存一份，理由见 _CONNECT_TIMEOUT 处注释。
+# 单次下载的字节上限（本模块此前有重试、无量）。BtbN 的 linux*-gpl tar.xz 实测 9.1 为 64,532,092 B /
+# 54,513,760 B（2026-12-06，9.0 时代约 100MB 以上），取 512MiB 给上游构建增长留余量；与另两条链同值但各存一份，理由见 _CONNECT_TIMEOUT 处注释。
 _MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 
 # 与 build_exe._is_pinned 同一条形状关：只看形状不看语义，占位/截断/大写形态一律算「取不到」。
@@ -83,11 +83,11 @@ _HASH_SUFFIX = ".tar.xz.sha256"
 _LINUX_FFMPEG_URLS: dict[str, str] = {
     "linux64": (
         "https://github.com/BtbN/FFmpeg-Builds/releases/download/"
-        "autobuild-2026-08-31-13-27/ffmpeg-n9.0.1-11-ge47273f4d9-linux64-gpl-9.0.tar.xz"
+        "autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz"
     ),
     "linuxarm64": (
         "https://github.com/BtbN/FFmpeg-Builds/releases/download/"
-        "autobuild-2026-08-31-13-27/ffmpeg-n9.0.1-11-ge47273f4d9-linuxarm64-gpl-9.0.tar.xz"
+        "autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz"
     ),
 }
 

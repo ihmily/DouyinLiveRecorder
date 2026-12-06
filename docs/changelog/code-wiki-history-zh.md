@@ -1,7 +1,7 @@
 # CODE_WIKI 更新日志归档（简体中文卷）
 
 > 本卷由 `CODE_WIKI.md` 的「更新日志」于 2026-09-28 整卷迁出，条目正文逐字保留；根文档保留当前发布周期的标题索引与版本概要 + 本卷指针。
-> 收录 193 条历史条目（2026-05-17 ~ 2026-10-01：2026-09-28 整卷迁出的 164 条 + 2026-10-18 滚动迁入的 29 条）；2026-10-31 增补当前发布周期 63 条（v4.6.0 / v4.5.0-dev，见「迁入：当前发布周期」），另新增 2 条（AGENTS.md 对账、四份根文档同步与滚动归档），本卷合计 266 条（2026-11-01 增补 brotli 下限抬升 1 条 + CI Linux 平台敏感用例修复 1 条 + 发布目录凭据校验误报修复 1 条 + setuptools 构建下限抬升 1 条 + node v26.13.0 重钉 1 条 + 发布路径钉定动态化 1 条 + ffmpeg 判据动态化 1 条 + 发布构建 Linux GUI 冒烟补装 Qt 运行库 1 条）。
+> 收录 193 条历史条目（2026-05-17 ~ 2026-10-01：2026-09-28 整卷迁出的 164 条 + 2026-10-18 滚动迁入的 29 条）；2026-10-31 增补当前发布周期 63 条（v4.6.0 / v4.5.0-dev，见「迁入：当前发布周期」），另新增 2 条（AGENTS.md 对账、四份根文档同步与滚动归档），本卷合计 268 条（2026-11-01 增补 brotli 下限抬升 1 条 + CI Linux 平台敏感用例修复 1 条 + 发布目录凭据校验误报修复 1 条 + setuptools 构建下限抬升 1 条 + node v26.13.0 重钉 1 条 + 发布路径钉定动态化 1 条 + ffmpeg 判据动态化 1 条 + 发布构建 Linux GUI 冒烟补装 Qt 运行库 1 条；2026-12-06 增补 node v26.14.0 / ffmpeg 9.1 重钉与发布钥匙集合 1 条 + 上游漂移自动跟进 1 条）。
 > 回补口径：上一轮文档粗剪脚本把部分句子截成行尾 `…` 的半句，本卷按 `.workbuddy/docold`（2026-09-25 基线）对残句做**逐行前缀匹配**回补，共回补 659 行（唯一匹配失败 136 行、有歧义 0 行保持原样）。
 > 刻意**不做**的事：不复活历史上被有意删除的条目，不回填已外迁到 `docs/agent-reference/changelog-file-inventories.md` 的文件清单块——整块回填会撤销那些有意的整理，故只补残句。
 > 归档卷不参与镜像构建产物，运行时不读取；根文档入口：[CODE_WIKI.md](../../CODE_WIKI.md)。
@@ -10,6 +10,8 @@
 
 | 版本条目 | 日期 |
 | --- | --- |
+| v4.8.0 (2026-12-06) — 上游漂移自动跟进：node 在声明主版本内选最新 LTS，ffmpeg linux 月末解析改「最高稳定代次」；无需人工改钉定表即可适配官网新版本/新哈希，静态表退为离线回退基线 | 2026-12-06 |
+| v4.8.0 (2026-12-06) — 运行时钉定随上游 node v26.14.0 重钉 + 在线清单签名判据从单钥扩为官方 8 把发布钥匙集合；ffmpeg 三平台同批抬到 9.1（BtbN 月末标签改发 9.1 令旧 glob 静默失效） | 2026-12-06 |
 | v4.7.0 (2026-11-01) — 发布构建 Linux GUI 冒烟缺装 Qt 运行库：smoke:gui 两平台同挂「零输出 + 退出码 1」，Linux 安装步镜像 ci.yml 清单并补两缺口 | 2026-11-01 |
 | v4.7.0 (2026-11-01) — ffmpeg 三槽判据动态化：windows/linux 改取构建期当日官方清单值（advisory 显式放行 ADVISORY_ADOPT_ACK），linux 随最新月末标签解析直链，静态表退为回退基线 | 2026-11-01 |
 | v4.7.0 (2026-11-01) — 发布路径钉定动态化：node 槽位以 GPG 验签通过的官方 SHASUMS 为判据（--pin-source adopt），上游发新 LTS 不再打断发布 | 2026-11-01 |
@@ -196,6 +198,26 @@
 - **改动（只 build-release.yml 一处）**：Linux 安装步镜像 ci.yml 的 16 个 Qt 运行库包（libegl1 / libgl1 / libglx-mesa0 / libgl1-mesa-dri / libxkbcommon-x11-0 / libdbus-1-3 / libglib2.0-0 / libfontconfig1 / libxcb-cursor0 / libxcb-icccm4 / libxcb-image0 / libxcb-keysyms1 / libxcb-randr0 / libxcb-render-util0 / libxcb-shape0 / libxcb-xinerama0），另补 2026-11-01 两台 runner 实测多出的 `libxcb-xkb1` / `libxcb-util1`（PyInstaller 警告点名 libxcb-xkb.so.1 / libxcb-util.so.1 缺失；各 runner 镜像预装面不同，按超集装、已装即无操作）；步名与 label 同步为 ffmpeg/xvfb/Qt 运行库。ci.yml 未动（外科手术边界）。
 - **观察（判「正常」未动）**：① node 槽在线清单在 ffmpeg 下载段之前先报两条 `{version}/{filename}` 未解析跳过在线拉取的 `[build][warn]`，node 段随后仍完成 GPG 验签并与内置钉定哈希一致——动态判据最终生效，属时序性提示噪音，非行为缺陷；② 冻结产物冒烟输出「版本号: v0.0.0」（importlib.metadata 在冻结态读不到发行元数据），CLI/Web 冒烟不受影响，遗留既有。
 - **验证**：`yaml.safe_load` 解析通过且 folded command 含全部补装包；`pytest tests/test_ci_retry_action.py tests/test_check_runtime_pins.py` 35 passed（retry 调用点形态/数量下限与矩阵一致性钉形不受影响）；grep 证实无测试钉该安装步包清单。DoD#2：不涉录制链路/选源/ffmpeg 参数/平台解析，真机回路 = 下一次 build-release 四平台运行，交回用户。
+
+### v4.8.0 (2026-12-06) — 上游漂移自动跟进：node 在声明主版本内选最新 LTS，ffmpeg linux 月末解析改「最高稳定代次」；无需人工改钉定表即可适配官网新版本/新哈希
+
+- **触发**：同日「node v26.14.0 / ffmpeg 9.1 重钉」之后，用户要求彻底消除「官网一发新版本就得人工改钉定表」的维护动作，同时保持依赖版本约束、构建可复现性与失败可诊断性。
+- **设计（不放开信任门，只扩大自动接管的范围）**：① **node**：`_download_nodejs` 不再盲取 `dist/index.json` 首条 lts，改为在 `pyproject.toml [tool.douyin-live-recorder].node_versions` 声明的主版本内选最新 LTS（补丁/次版本自动跟进，跨主版本终止并提示更新声明）；判据仍来自 GPG 验签通过的在线 SHASUMS（8 把发布钥匙集合），版本漂移时直接采用新版本官方哈希。② **ffmpeg linux**：`asset_glob` 去掉写死代次，改为 `ffmpeg-n*-linux{64,arm64}-gpl-[0-9]*.tar.xz`；`_parse_monthly_releases` 在同一月末标签内按 `-gpl-<代次>` 选**最高稳定代次**（tuple 数值比较，10.0 > 9.1），同一代次多份或命中无版本后缀资产（glob 过宽）一律回退。③ **windows**：gyan 滚动别名判据与产物本就同版本滚动，无需改动。④ **macOS**：签名钉定 + 版本化直链没有哈希漂移面，维持人工抬版；linux 已自动跟进而 macOS 未跟进时输出 `[build][warn] ffmpeg 代次跨平台差异`。
+- **可诊断性**：新增 `_PIN_DECISION`（(运行时键, 槽位) → 本次判据来源），校验通过行与 SHA256 失配 FATAL 报文都带上「判据来源：在线清单（adopt…）/ 内置表（在线未参与判定）/ 官方签名档」；失配报文并给出回填 `_PINNED_RUNTIME_SHA256` 的动作。月末解析日志打印「候选 N 个取最高、代次 x.y」。
+- **可复现性边界（刻意保留）**：判据与产物仍取自同一次官方响应/同一版本（linux 月末标签不可变、node SHASUMS 按解析出的版本取）；静态表仍是**离线回退基线**（在线不可用时按它比对，漂移照旧 fail-closed），且必须保持 URL+哈希整对自洽；`--pin-source off`（默认）行为不变。需要逐字节复现时用 `DLR_RUNTIME_SHA256` 注入目标槽位——**注入值优先于在线值**（此前会被 adopt 覆盖），冲突只告警不覆盖。跨主版本、换签发钥匙、上游删代次仍需人工。
+- **回归锁（新增 16 条）**：node 主版本约束（漂移留 26 线 / 同主版本跟进 26.15.0 / 声明内无 LTS 时 SystemExit 且报文点名 node_versions / 无声明时保留旧行为并告警 / 声明面可解析）；月末解析最高代次（8.1+9.1+10.0 取 10.0、排除 shared 与夜间构建）、无代次后缀拒绝、同代次多份拒绝、glob 不得写死代次；在线层场景（版本未变化 = 一致、官网哈希变化 = adopt 并记录来源、离线 = 回退并记录内置来源、注入值优先于在线值）；node 新版本哈希无需改表即被采纳；FATAL 报文含判据来源与回填落点；跨平台代次差异告警。
+- **验证**：真实上游复跑——声明主版本 `(24, 26)`、选中 `v26.14.0`；新 glob 在 autobuild-2026-11-30 下每架构命中 2 个候选（8.1/9.1）并取 9.1，digest 与内置钉定逐位一致、回退直链 basename 落在 glob 内；`pytest tests/test_build_exe.py tests/test_runtime_version_compat.py tests/test_check_runtime_pins.py` **218 passed**；`scripts/check_runtime_pins.py --strict` rc=0。DoD#2：本机无 gpg/Linux 真机，8 钥验签与四平台发布构建仍交回 CI。
+- **文档同源**：`build_exe.py` 钉定表头注「人工闸口」口径改写（2026-12-06 用户批准作废，仅保留三种人工介入）、`_PIN_KIND_GITHUB_MONTHLY` 注释、AGENTS「运行时二进制钉定」条目、dlr-domain-constraints 的 SKILL 段三 #4 与 `pin-linux-endpoints.md`、measured-evidence 复跑读数。
+
+### v4.8.0 (2026-12-06) — 运行时钉定随上游 node v26.14.0 重钉 + 在线清单签名判据从单钥扩为官方 8 把发布钥匙集合；ffmpeg 三平台同批抬到 9.1
+
+- **触发**：用户贴入 build-release 的 `xvfb-run -a python build_exe.py --smoke --dual --require-pinned --pin-source adopt`（linux-aarch64）日志：PyInstaller、lite 压缩与 ffmpeg 钉定全部通过后，`[build][FATAL] node-v26.14.0-linux-arm64.tar.gz SHA256 不匹配（期望 439e9c43…，实际 20612167…）`，exit 1。同轮另有两类告警：`槽位 node 在线清单验签未通过——ERRSIG … 9 5BE8A3F6…`、`槽位 ffmpeg 在 autobuild-2026-11-30-12-45 下按 ffmpeg-n*-linuxarm64-gpl-9.0.tar.xz 匹配到 0 个资产`。
+- **根因（两处独立漂移）**：① 上游 2026-11-30 发 v26.14.0（Lithium），`dist/index.json` 首条 lts 从 v26.13.0 漂走，而 `_PINNED_RUNTIME_SHA256` 仍钉 v26.13.0；② v26.14.0 的 `SHASUMS256.txt.asc` 由 **Antoine du Hamel**（`5BE8A3F6…D356`）签发，而在线来源层只钉了 v26.13.0 的签发者 Richard Lau（`C82FA3AE…17AB93C`）——单钥口径令 adopt 在上游换人签发时必然 `NO_PUBKEY` 回退，动态判据形同失效。ffmpeg 侧同型：BtbN 月末标签已只发 9.1（9.0 资产消失），旧 `-gpl-9.0` glob 命中 0 个而静默回退 8 月的 9.0.1 直链（URL+哈希整对一致，故构建未红，版本落后约 3 个月）。
+- **完整性核验（先于回填）**：CI 报的 linux-arm64 实际哈希与官方 `SHASUMS256.txt`、以及同版本 `.asc` 明文本体**逐位一致**；node 五槽官方值与 `.asc` 本体两处交叉核对一致（仅取值一致性复核，本机无 gpg、未验签）→ 纯版本漂移，非投毒/截断。BtbN 两资产取 `api.github.com releases/tags/<标签>` 的 `assets[].digest`（平台公布值，非本地自算），并以 `_parse_monthly_releases` 对真实列表复跑验证「恰命中 1 个且 digest 与内置值一致」。取数与读数记 `docs/agent-reference/measured-evidence.md`（2026-12-06 节）。
+- **改动**：① node × 5 重钉 v26.14.0（win-x64 `3a86e25c…` / linux-x64 `a7fa9204…` / linux-arm64 `20612167…` / darwin-x64 `beb83702…` / darwin-arm64 `1c65aaa7…`）；② `_PIN_SOURCE_TABLE` node 的 `fingerprint` **改为 `fingerprints` 集合**，全量登记 nodejs/node 官方 README「Release keys」的 8 把在位发布主钥，新增 `_pin_fingerprint_set`（任一项形状非法即整条判空，避免「拼错一把 = 少钉一把」）与 `_verify_gpg_artifact(fingerprints: tuple[str, ...])` 多钥导入/命中判定（签名者仍须落在集合内已导入钥匙的主钥/子钥集合里，GOODSIG+VALIDSIG 判据不变）；③ ffmpeg 三平台同批抬到 9.1：BtbN 回退直链换 `autobuild-2026-11-30-12-45` 的 9.1 资产、`asset_glob` 改 `-gpl-9.1`、gyan 滚动哈希换 9.1、evermeet 两支架归档改 `ffmpeg-9.1.zip` / `ffprobe-9.1.zip`（签名包解析证实仍为已钉主钥名下子钥 `4E7BEC998E920EE1`，指纹无需改）；④ 兼容声明同步 `pyproject.toml node_versions → 26.14.0`、AGENTS/README/CODE_WIKI 双语/CI 注释与回归锁。
+- **回归锁**：`test_node_online_source_is_adoptable_with_registered_fingerprint` 扩为「集合 ≥ 2 且无重复」；新增 `test_signed_manifest_is_adopted_when_signed_by_any_pinned_key`（集合内第二把钥匙签发也必须采纳，单钥实现下恒回退）与 `test_signed_manifest_with_any_malformed_fingerprint_is_never_adopted`（混入非法 token 即不得发起验签）；evermeet 版本号正则放宽为 `\d+(?:\.\d+){0,2}`（9.1 是两段式，旧 `x.y.z` 形态会误红）。
+- **验证**：`scripts/check_runtime_pins.py --strict` rc=0；`pytest tests/test_build_exe.py tests/test_runtime_version_compat.py tests/test_check_runtime_pins.py` **202 passed**；真实上游复跑：node 五槽钉定值与官方清单逐位一致、fingerprint 集合 8 项、gyan 滚动哈希一致、BtbN 两架构月末解析恰 1 个且 digest 与内置一致、回退直链 basename 落在新 glob 内；`ruff format --check .` 250 files 全绿。DoD#2：本机无 gpg、无 Linux 真机，GPG 8 钥导入与四平台发布构建只能由 CI 复跑，交回用户。
+- **文档同源**：`dlr-domain-constraints` 的 SKILL 段三 #4 与 `pin-linux-endpoints.md` 同步（集合口径 + glob 代次随资产改名）；AGENTS.md 兼容范围、README/CODE_WIKI 双语当前状态行、ci.yml / build-release.yml 注释同批对齐。
 
 ### v4.7.0 (2026-11-01) — ffmpeg 三槽判据动态化：windows/linux 改取构建期当日官方清单值（advisory 显式放行 ADVISORY_ADOPT_ACK），linux 随最新月末标签解析直链，静态表退为回退基线
 

@@ -73,7 +73,7 @@
 - **描述**: 支持抖音、TikTok、YouTube、快手等 51 个平台的直播录制工具，支持循环录制、多人录制、消息推送
 - **版本**: 4.8.0（唯一事实源 `pyproject.toml`）
 - **Python**: >=3.14（兼容至 3.15；范围事实源 `pyproject.toml [tool.douyin-live-recorder]`，回归锁 `tests/test_runtime_version_compat.py`）
-- **Node.js**: 24.22.2 / 26.13.0 两条 LTS 均受支持（CI 双线跑测试与运行时探测，Docker 用 `NODE_MAJOR` 切换）
+- **Node.js**: 24.22.2 / 26.14.0 两条 LTS 均受支持（CI 双线跑测试与运行时探测，Docker 用 `NODE_MAJOR` 切换）
 - **作者 / 开源协议**: y123ao6 / MIT
 - **入口**: `douyin-recorder` → `main:main`；`douyin-recorder-gui` → `gui:main`；`douyin-recorder-web` → `web:main`
 - **项目地址**: [GitHub](https://github.com/y123ao6/DouyinLiveRecorder)
@@ -1143,7 +1143,7 @@ https://live.douyin.com/745964462470
 
 - Python 3.14 / 3.15（下限 3.14，3.13 及以下解析不了 PEP 758 无括号多异常语法）
 - FFmpeg
-- Node.js 24 / 26 LTS（已实测 24.22.2 / 26.13.0）
+- Node.js 24 / 26 LTS（兼容声明 24.22.2 / 26.14.0，CI 双线覆盖）
 
 #### 安装依赖
 
@@ -1710,6 +1710,10 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 
 > **本节索引**：以下条目的逐字正文已于 2026-10-31 迁入 [归档卷](docs/changelog/code-wiki-history-zh.md) 的「迁入：当前发布周期」一节；本节仅保留标题索引，按标题原文可在归档卷检索。
 >
+
+### v4.8.0 (2026-12-06) — 上游漂移自动跟进：node 在声明主版本内选最新 LTS，ffmpeg linux 月末解析改「最高稳定代次」；无需人工改钉定表即可适配官网新版本/新哈希，静态表退为离线回退基线，正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
+
+### v4.8.0 (2026-12-06) — 运行时钉定随上游 node v26.14.0 重钉 + 在线清单签名判据从单钥扩为官方 8 把发布钥匙集合；ffmpeg 三平台同批抬到 9.1（BtbN 月末标签改发 9.1 令旧 glob 静默失效），正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
 
 ### v4.8.0 (2026-12-06) — 版本文档同步：本节 v4.8.0 更新日志按「新增功能 / 缺陷修复 / 破坏性变更 / 依赖变更 / 仓库维护 / 测试与验证」六类归纳进 `README.md` 的 v4.8.0 条目（新建，非替换；版本标签沿用 4.8.0，本周期无 `-dev` 形态），英文同步 `README_EN.md`，根文档归档指针由「只保留 v4.7.0 概要」改为「保留当前版本完整条目」
 

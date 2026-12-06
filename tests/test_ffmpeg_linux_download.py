@@ -79,8 +79,8 @@ class TestArchSelection:
 class TestApiUrlDerivation:
     def test_api_url_is_derived_from_asset_url(self) -> None:
         api = fld._api_release_url(LINUXARM64_URL)
-        assert api == "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/autobuild-2026-08-31-13-27"
-        assert fld._asset_name(LINUXARM64_URL) == "ffmpeg-n9.0.1-11-ge47273f4d9-linuxarm64-gpl-9.0.tar.xz"
+        assert api == "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/autobuild-2026-11-30-12-45"
+        assert fld._asset_name(LINUXARM64_URL) == "ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz"
 
     def test_unparsable_url_yields_empty_api(self) -> None:
         # 含 http（非 https）与陌生域：绝不带着猜想的 API URL 出站。

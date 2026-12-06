@@ -175,10 +175,10 @@ include = [
 # 运行时兼容范围的唯一事实源（CI 矩阵 / Docker 构建参数 / 静态检查目标 / 文档均按此对齐，
 # 回归锁在 tests/test_runtime_version_compat.py）。下限保持 3.14：全库 PEP 758 无括号多异常
 # 写法在 3.13 及以下连解析都过不了，抬下限会立刻丢掉旧版；3.15 为新增上界，不是替换。
-# Node.js 两条 LTS 同时受支持：24.22.2 是旧线，26.13.0 是当前 dist/index.json 的首条 LTS。
+# Node.js 两条 LTS 同时受支持：24.22.2 是旧线，26.14.0 是当前 dist/index.json 的首条 LTS。
 [tool.douyin-live-recorder]
 python_versions = ["3.14", "3.15"]
-node_versions = ["24.22.2", "26.13.0"]
+node_versions = ["24.22.2", "26.14.0"]
 
 [tool.mypy]
 # 基准取**最低**支持版本：改成 3.15 会丢掉 3.14 的类型语义面；3.15 由 ci.yml typecheck job

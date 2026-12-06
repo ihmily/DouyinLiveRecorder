@@ -146,7 +146,7 @@ jobs:
           # python_build   : 打包解释器版本，**必须与 build-release.yml 的 python_build 同值**，
           #                  保证「CI 验证的打包环境」等于「实际发布的打包环境」（取最低线）。
           # node_version   : 最低支持 Node 主版本；与 build-release.yml 同值，仅供 JS 签名脚本运行时探测
-          # node_latest    : 最高支持 Node 主版本（当前首条 LTS = v26.13.0）
+          # node_latest    : 最高支持 Node 主版本（当前首条 LTS = v26.14.0）
           # node_matrix    : 前端 .mjs 用例与运行时探测都要在两条 LTS 线上各跑一遍
           {
             echo "python_min=3.14"

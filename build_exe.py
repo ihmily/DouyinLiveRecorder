@@ -266,6 +266,59 @@ def read_version() -> str:
     return m.group(1) if m else "0.0.0"
 
 
+# 从 pyproject.toml 的 [tool.douyin-live-recorder].node_versions 取受支持的 Node.js 主版本（去重）。
+# 为什么构建期要读它：_download_nodejs 取的是「最新 LTS」，上游一旦把新主版本转 LTS，构建就会自动
+# 跳到未声明/未回归的主版本上（CI 矩阵只覆盖声明的那两条线）。把选择面收紧到声明主版本内，
+# 补丁/次版本仍随上游自动跟进，跨主版本则必须人工更新声明——这就是「保持现有依赖版本约束」。
+# 解析失败返回空元组 = 不做主版本限制（只在 pyproject 被单独拷走等异常场景出现），由调用方告警。
+def read_supported_node_majors() -> tuple[int, ...]:
+    try:
+        import tomllib
+
+        data: Any = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        declared = data["tool"]["douyin-live-recorder"]["node_versions"]
+        return tuple(dict.fromkeys(major for major in map(_node_major, declared) if major > 0))
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(
+            f"[build][warn] 无法读取 pyproject.toml 的 node_versions（{type(e).__name__}: {e}），本次不限制 Node 主版本"
+        )
+        return ()
+
+
+# "v26.14.0" / "26.14.0" → 26；形态异常返回 -1（调用方据此把该条目排除，而不是崩在 int() 上）。
+def _node_major(version: object) -> int:
+    head = str(version).strip().lstrip("vV").partition(".")[0]
+    try:
+        return int(head)
+    except ValueError:
+        return -1
+
+
+# 在 dist/index.json 的 LTS 列表（上游按新→旧排序）里选**声明主版本内最新**的一条。
+# 无声明（pyproject 读不到）时退回首条 LTS；声明范围内一条都没有时终止构建并给出更新声明的动作，
+# 绝不静默跨主版本——那会把未经回归的运行时直接打进发布包。
+def _select_node_lts(lts: list[dict[str, Any]]) -> str:
+    majors = read_supported_node_majors()
+    if not majors:
+        print("[build][warn] 未取得声明范围内的 Node 主版本，按 dist/index.json 首条 LTS 选择（不限制主版本）")
+        return str(lts[0]["version"])
+    chosen = next((entry for entry in lts if _node_major(entry.get("version", "")) in majors), None)
+    if chosen is None:
+        raise SystemExit(
+            f"[build][FATAL] Node.js LTS 列表里没有声明范围内的主版本 {sorted(majors)}"
+            f"（首条 LTS 为 {lts[0].get('version')}），已终止构建：不自动跨主版本升级。"
+            f"确需跟进新主版本时，先更新 pyproject.toml 的 [tool.douyin-live-recorder].node_versions "
+            f"与 CI 矩阵/回归锁，再重跑。"
+        )
+    version = str(chosen["version"])
+    if version != str(lts[0]["version"]):
+        print(
+            f"[build] Node.js 最新 LTS 为 {lts[0]['version']}，但不在声明范围 {sorted(majors)} 内；"
+            f"改用范围内最新 LTS {version}（保持依赖版本约束，不自动跨主版本）"
+        )
+    return version
+
+
 # 打包前预编译所有入口脚本与 src/ 源码，提前以文件名+行号暴露语法错误
 def preflight_syntax_check() -> None:
     # 本预检拦的失效形态：文件头被破坏（首行丢 '#' 或混入脏字节）要等到 PyInstaller Analysis 阶段才以
@@ -668,14 +721,21 @@ OFFICIAL_SIGNATURE_PIN = "PINNED-OFFICIAL-GPG-SIGNATURE"
 #      「签名 URL + 完整 40 位主钥指纹」同批登记进 _RUNTIME_GPG_SIGNATURES（只改表不登记 = 未满足，
 #      --strict 照旧拦，见 _is_signature_satisfied）。
 #   3) 也可不改本表、由 CI 用 DLR_RUNTIME_SHA256（JSON）注入同一批值，把「发布密钥」与代码仓分离；
-#      两种来源都接受槽位名或下载文件名做键。
+#      两种来源都接受槽位名或下载文件名做键。**注入的槽位优先于在线值**（复现构建/应急锁定的逃生门，
+#      见 _pinned_slots 的 fixed_slots）：想跟随上游就别注入该槽，注入了就按注入值判定并告警差异。
 # 表内仍是占位值时，`python scripts/check_runtime_pins.py --strict` 与 CI 发布链一律失败——这是刻意
 # 设计，不得为了「让 CI 变绿」而回填自算哈希或放宽判定。
 #
-# 当前取值（2026-11-01 起）：node × 5 段全部取自 nodejs.org/dist/v26.13.0/SHASUMS256.txt，并与同版本
+# 当前取值（2026-12-06 起）：node × 5 段全部取自 nodejs.org/dist/v26.14.0/SHASUMS256.txt，并与同版本
 # SHASUMS256.txt.asc 的明文本体逐条复核一致（仅取值一致性复核，**未验签**）。node 版本由 _download_nodejs
-# 按 dist/index.json 的第一条 lts 项决定，上游一发新 LTS 本表即失配并由 --strict 拦下发布——这是刻意
-# 保留的人工闸口，不得改成「自动取本次实际哈希」。
+# 在 pyproject 声明的兼容主版本内选最新 LTS（见 read_supported_node_majors）。
+# [2026-12-06 用户批准 · 自动跟进上游] 原「上游一发新 LTS 本表即失配并由 --strict 拦下发布、必须人工
+#   回填」的人工闸口**作废**：发布路径（--pin-source adopt）下，node 的判据来自 GPG 验签通过的在线
+#   SHASUMS、ffmpeg 三槽来自当日官方清单（linux 月末标签按「最高稳定代次」自动跟进），版本/哈希漂移
+#   无需再改本表即可完成构建；本表退为**离线回退基线**（在线不可用时按它比对，漂移照旧 fail-closed）。
+#   仍需人工介入的只剩三种：换签发钥匙（_PIN_SOURCE_TABLE 的指纹集合）、node 跨主版本（pyproject
+#   node_versions）、上游不再提供某代次（改内置直链与哈希）。改动不得放开：在线值仍须过验签/放行标记，
+#   本表仍须保持可离线复现的一组自洽值（URL+哈希整对）。
 # [2026-11-01] 发布路径已改走在线来源层 adopt 档（build-release.yml 显式 --pin-source adopt）：node 的
 # 判据来自「GPG 验签通过的官方 SHASUMS」（发布钥匙指纹钉在 _PIN_SOURCE_TABLE，三通道同值登记），上游
 # 发新 LTS 不再打断发布；本表退为 off 档回退基线（在线验签失败时仍按本表比对，漂移照旧 fail-closed）。
@@ -685,13 +745,13 @@ OFFICIAL_SIGNATURE_PIN = "PINNED-OFFICIAL-GPG-SIGNATURE"
 #   （advisory），这是经批准的显式供应链取舍（ADVISORY_ADOPT_ACK 逐槽登记）；本表三槽哈希退为回退
 #   基线：在线拉取失败时按内置值比对——windows 回退后滚动产物对旧哈希失配即 fail-closed；linux 回退
 #   后连直链一起回退到内置的月末不可变标签（URL+哈希整对一致），发布继续但版本滞后并显式告警。
-#   · windows-x64/ffmpeg：gyan.dev 官方 .sha256（滚动别名与 packages/ffmpeg-9.0.2-essentials_build.zip
-#     的 .sha256 两端点互证），对应 ffmpeg 9.0.2；上游发新版本即失配，需重新核对后回填。
+#   · windows-x64/ffmpeg：gyan.dev 官方 .sha256（滚动别名与 packages/ 下版本化包的 .sha256 两端点互证），
+#     2026-12-06 实测对应 ffmpeg 9.1；上游发新版本即失配，需重新核对后回填。
 #   · macos 两架构 ffmpeg/ffprobe：OFFICIAL_SIGNATURE_PIN——evermeet 不公布 sha256，只给与产物同名追加
 #     `.sig` 的 detached 签名；两槽是同一份 x86_64 产物、同一把钥匙，故取值必须相等
 #     （tests/test_build_exe.py 锁此项）。
-#   · linux 两架构 ffmpeg：BtbN n9.0 系列资产的 digest 字段（属平台公布的哈希文档，不是本地下载自算），
-#     标签必须是**月末** autobuild（现钉 autobuild-2026-08-31-13-27）：latest 是滚动别名、日更标签只
+#   · linux 两架构 ffmpeg：BtbN n9.1 系列资产的 digest 字段（属平台公布的哈希文档，不是本地下载自算），
+#     标签必须是**月末** autobuild（现钉 autobuild-2026-11-30-12-45）：latest 是滚动别名、日更标签只
 #     保留约两周（实测仅剩 09-13~09-26 共 15 条），只有月末标签让 URL 与 digest 双双不可变（实测可
 #     回溯到 autobuild-2024-10-31）；代价是内置版本落后于上游 latest，升级须人工换标签 + 换钉定值。
 # [历史注] 早期形态为「有校验框架、未钉定仅告警后继续」（fail-open），因约 300MB 无校验二进制直接进
@@ -701,40 +761,44 @@ OFFICIAL_SIGNATURE_PIN = "PINNED-OFFICIAL-GPG-SIGNATURE"
 #   按上述官方通道重取后回填。2026-11-01 同型再现：v26.13.0（Lithium，2026-10-28 转 LTS）令首条
 #   lts 从 Krypton 系漂走，四平台 node SHA256 又同时失配（CI 报的实际值与官方 SHASUMS256 逐位
 #   一致，纯版本漂移而非完整性告警），再次按官方通道重取回填。
+# [2026-12-06 重钉与 ffmpeg 9.1] 上游 v26.14.0（Lithium，2026-11-30）令首条 lts 再漂一版：CI 报的实际
+#   哈希与官方 SHASUMS256.txt / .asc 明文本体逐位一致 → 纯版本漂移（第三次同型）。同批把内置 ffmpeg 抬到
+#   9.1：BtbN 月末标签已改发 `-gpl-9.1.tar.xz`（9.0 资产消失，旧 glob 命中 0 个 → adopt 静默回退 8 月的
+#   9.0.1 直链），gyan 滚动别名与 evermeet 版本化直链同步到 9.1，维持「三平台同代次」。
 _PINNED_RUNTIME_SHA256: dict[str, dict[str, str]] = {
-    # node 各段取值均来自 https://nodejs.org/dist/v26.13.0/SHASUMS256.txt（来源与复核方式见上方注释）
+    # node 各段取值均来自 https://nodejs.org/dist/v26.14.0/SHASUMS256.txt（来源与复核方式见上方注释）
     "windows-x64": {
-        # gyan.dev ffmpeg-release-essentials.zip.sha256（= ffmpeg 9.0.2 essentials_build，2026-09-22）
-        "ffmpeg": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba",
-        # node-v26.13.0-win-x64.zip（_download_nodejs 在 Windows 下取 .zip）
-        "node": "dcc60d59a0746999f99064a01c020445d54d84228c691cdbf25b49ac3b59150a",
+        # gyan.dev ffmpeg-release-essentials.zip.sha256（滚动别名，2026-12-06 实测对应 ffmpeg 9.1）
+        "ffmpeg": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+        # node-v26.14.0-win-x64.zip（_download_nodejs 在 Windows 下取 .zip）
+        "node": "3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c",
     },
     "linux-x64": {
-        # BtbN autobuild-2026-08-31-13-27 的 ffmpeg-n9.0.1-11-ge47273f4d9-linux64-gpl-9.0.tar.xz
-        # （api.github.com releases/tags/<标签> → assets[].digest，2026-09-27）
-        "ffmpeg": "182c1b509720e939bb47bfb47dc29cc0c298640401128e3dce8627d10707eb5a",
-        # node-v26.13.0-linux-x64.tar.gz（非 .tar.xz：_download_nodejs 统一取 tar.gz）
-        "node": "5848553868b402d3fabb5b09270649977780a390f832155721025a08b5104455",
+        # BtbN autobuild-2026-11-30-12-45 的 ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz
+        # （api.github.com releases/tags/<标签> → assets[].digest，2026-12-06）
+        "ffmpeg": "1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173",
+        # node-v26.14.0-linux-x64.tar.gz（非 .tar.xz：_download_nodejs 统一取 tar.gz）
+        "node": "a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c",
     },
     "linux-arm64": {
-        # 同一标签的 linuxarm64 资产；与上一条同一次取数（2026-09-27）
-        "ffmpeg": "e2dd447c8a47849c5812d87e54a47b20ae0f3603d38989440f4a5fe1af8755b1",
-        "node": "439e9c438acdf6a6ffe47418da709153d66c4bed812e30a473faacb107dd2791",
+        # 同一标签的 linuxarm64 资产；与上一条同一次取数（2026-12-06）
+        "ffmpeg": "4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f",
+        "node": "206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7",
     },
     "macos-x64": {
-        # evermeet 版本化直链 ffmpeg-9.0.2.zip：官方只给同名 .sig 的 GPG 签名，无 SHA256 → 走官方签名档
+        # evermeet 版本化直链 ffmpeg-9.1.zip：官方只给同名 .sig 的 GPG 签名，无 SHA256 → 走官方签名档
         "ffmpeg": OFFICIAL_SIGNATURE_PIN,
         "ffprobe": OFFICIAL_SIGNATURE_PIN,
-        # node-v26.13.0-darwin-x64.tar.gz
-        "node": "525c9b29bb0263d687de60a4cec0e2a6db876a8eb032369e5795eca71e7c358e",
+        # node-v26.14.0-darwin-x64.tar.gz
+        "node": "beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8",
     },
     "macos-arm64": {
         # 与 macos-x64 同一份 evermeet 构建（上游不发布 arm64，见 _FFMPEG_DOWNLOAD_URLS 注释）：
         # 同一来源 → 同一档；两槽的取值必须保持相等（tests/test_build_exe.py 锁此项）
         "ffmpeg": OFFICIAL_SIGNATURE_PIN,
         "ffprobe": OFFICIAL_SIGNATURE_PIN,
-        # node-v26.13.0-darwin-arm64.tar.gz
-        "node": "d38bd5e5a2ddce6bbb5ce45e46e208337da4d51fffe611e567fd32073d6439f6",
+        # node-v26.14.0-darwin-arm64.tar.gz
+        "node": "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe",
     },
 }
 
@@ -791,9 +855,12 @@ def _env_pins() -> dict[str, str]:
 def _pinned_slots() -> dict[str, str]:
     # 合并内置钉定表（当前运行时键那一段）与环境变量覆盖（环境变量优先，便于 CI 注入）。
     # 在线来源层排在两者之后、且只在被显式开启时才动作（默认 off，见该节头注释）。
+    # DLR_RUNTIME_SHA256 显式注入的槽位是**人工钉死**的值（复现构建/应急锁定的逃生门），在线值不得
+    # 覆盖它——否则「注入精确哈希」会被当日最新值顶掉，可复现性名存实亡。冲突时按注入值判定并告警。
     merged = {str(k): str(v).strip().lower() for k, v in _PINNED_RUNTIME_SHA256.get(runtime_slot_key(), {}).items()}
-    merged.update(_env_pins())
-    _apply_online_pin_source(merged)
+    injected_pins = _env_pins()
+    merged.update(injected_pins)
+    _apply_online_pin_source(merged, fixed_slots=set(injected_pins))
     return merged
 
 
@@ -935,7 +1002,7 @@ def _unpinned_action(
 _RUNTIME_GPG_SIGNATURES: dict[str, dict[str, tuple[str, str]]] = {
     "macos-x64": {
         "ffmpeg": (
-            "https://evermeet.ca/ffmpeg/ffmpeg-9.0.2.zip.sig",
+            "https://evermeet.ca/ffmpeg/ffmpeg-9.1.zip.sig",
             "20F6EA3E0CFD6B4C53447A73476C4B611A660874",
         ),
         # ffprobe 归档与 ffmpeg 归档同页同钥：实测两份 .sig 的签发者都是主钥
@@ -943,18 +1010,18 @@ _RUNTIME_GPG_SIGNATURES: dict[str, dict[str, tuple[str, str]]] = {
         # （RSA-4096 / SHA-512，2026-09-18 签），_verify_gpg_artifact 按「主钥+子钥指纹集合」判归属，
         # 故沿用同一个已钉主钥指纹，不需要另立第 4 把钥匙。
         "ffprobe": (
-            "https://evermeet.ca/ffmpeg/ffprobe-9.0.2.zip.sig",
+            "https://evermeet.ca/ffmpeg/ffprobe-9.1.zip.sig",
             "20F6EA3E0CFD6B4C53447A73476C4B611A660874",
         ),
     },
     "macos-arm64": {
         # 与 macos-x64 同一份产物、同一把钥匙（见 _FFMPEG_DOWNLOAD_URLS 注释）
         "ffmpeg": (
-            "https://evermeet.ca/ffmpeg/ffmpeg-9.0.2.zip.sig",
+            "https://evermeet.ca/ffmpeg/ffmpeg-9.1.zip.sig",
             "20F6EA3E0CFD6B4C53447A73476C4B611A660874",
         ),
         "ffprobe": (
-            "https://evermeet.ca/ffmpeg/ffprobe-9.0.2.zip.sig",
+            "https://evermeet.ca/ffmpeg/ffprobe-9.1.zip.sig",
             "20F6EA3E0CFD6B4C53447A73476C4B611A660874",
         ),
     },
@@ -996,14 +1063,14 @@ def _verify_official_signature(dest: Path, slot: str, desc: str) -> bool:
     import tempfile
 
     with tempfile.TemporaryDirectory(prefix="dlr-gpg-") as tmp:
-        return _verify_gpg_artifact(dest, Path(tmp) / "artifact.sig", sig_url, fingerprint, desc)
+        return _verify_gpg_artifact(dest, Path(tmp) / "artifact.sig", sig_url, (fingerprint,), desc)
 
 
 def _verify_gpg_artifact(
     dest: Path,
     sig_path: Path,
     sig_url: str,
-    fingerprint: str,
+    fingerprints: tuple[str, ...],
     desc: str,
     *,
     strict: bool = True,
@@ -1014,8 +1081,13 @@ def _verify_gpg_artifact(
     # strict=True（默认）= 产物侧的唯一口径。
     # strict=False = 仅供**在线清单**复核用：那时「验不过」的处置是「不采用这份清单」，而不是终止构建——
     # 内置钉定表仍在，真正的 fail-closed 闸口在产物下载那一步（见 _unpinned_action）。
-    # 返回 True 只在「GOODSIG + VALIDSIG 且签名钥匙属于钉定指纹那把钥匙」时成立，调用方不得用
+    # fingerprints 是**允许的签发钥匙集合**（40 位主钥指纹）：产物侧（_RUNTIME_GPG_SIGNATURES）传单元素，
+    # 在线清单侧（node）传官方登记的多把发布钥匙——node 每次发版由不同 release manager 签名，单钥口径
+    # 会把合法清单判成失败（2026-12-06 v26.14.0 由 Antoine du Hamel 签发，而表里只钉了 Richard Lau）。
+    # 集合不是放宽：环内仍只导入集合内的钥匙，签名者必须落在「已导入那把钥匙的主钥/子钥集合」里。
+    # 返回 True 只在「GOODSIG + VALIDSIG 且签名钥匙属于集合内某把钥匙」时成立，调用方不得用
     # 「没抛异常」代替本返回值（下面每一条早返回都是验签未成立）。
+
     def _skip_or_fail(msg: str, ci_hint: str) -> bool:
         # 「取不到签名文件」/「gpg 不可用」属工具或网络缺失：发布路径终止，本地路径留痕后跳过，
         # 两侧都不许出现「什么都没发生」的形态。
@@ -1034,6 +1106,12 @@ def _verify_gpg_artifact(
             print(f"[build][warn] {desc} 在线清单验签未通过，本次不参与判定——{msg}")
             return False
         raise SystemExit(f"[build][FATAL] {desc} {msg}")
+
+    # 指纹集合为空 = 没有任何可比对的身份锚点，与「签名档未登记」同档，绝不降级放行。
+    # 归一化放在两个分级处置函数定义之后：空集合要走 _hard_fail 的分级语义（在线清单层只告警不采用）。
+    wanted = tuple(dict.fromkeys(item.strip().lower() for item in fingerprints if item.strip()))
+    if not wanted:
+        return _hard_fail("签名配置未登记任何 40 位主钥指纹，签名核验终止（不降级放行）")
 
     # 空 sig_url 必须在这里显式分流：urlopen("") 抛的是 **ValueError**（unknown url type）而不是 OSError，
     # 不分流就会穿透下面的 except、以未处理异常终止整个构建——既绕过 `_skip_or_fail` 的分级处置
@@ -1054,12 +1132,14 @@ def _verify_gpg_artifact(
             f"取不到 {sig_url} 的签名文件：{type(e).__name__}: {e}", "（发布路径 fail-closed，已终止构建）"
         )
 
-    if _run_gpg(["--batch", "--quiet", "--keyserver", "hkps://keys.openpgp.org", "--recv-keys", fingerprint]) is None:
+    if _run_gpg(["--batch", "--quiet", "--keyserver", "hkps://keys.openpgp.org", "--recv-keys", *wanted]) is None:
         return _skip_or_fail("gnupg 不可用（未安装或无法启动 gpg）", "；CI runner 需先装 gnupg")
 
     # 钉定的指纹必须是**导入成功的那把钥匙**的主钥指纹：用 --with-colons 的 fpr 记录核对，
-    # 顺带拿到主钥 + 全部子钥的指纹集合（下面判签名者用）。
-    listed = _run_gpg(["--batch", "--quiet", "--list-keys", "--with-colons", fingerprint])
+    # 顺带拿到主钥 + 全部子钥的指纹集合（下面判签名者用）。集合内某把钥匙在钥匙服务器上取不到时
+    # gpg 只是少列它、整体仍可验签——故判据是「至少落环一把」而不是「全部落环」：少一把钥匙只会
+    # 让由它签出的清单回退内置表（fail-closed），不会让别的钥匙越权通过。
+    listed = _run_gpg(["--batch", "--quiet", "--list-keys", "--with-colons", *wanted])
     key_fprs: set[bytes] = set()
     if listed is not None:
         key_fprs = {
@@ -1067,8 +1147,9 @@ def _verify_gpg_artifact(
             for line in (listed.stdout or b"").splitlines()
             if line.startswith(b"fpr:") and len(line.split(b":")) > 9
         }
-    if listed is None or fingerprint.lower().encode("ascii") not in key_fprs:
-        return _hard_fail(f"无法在钥匙环中确认指纹 {fingerprint}，签名核验终止（不降级放行）")
+    present = [item for item in wanted if item.encode("ascii") in key_fprs]
+    if listed is None or not present:
+        return _hard_fail(f"无法在钥匙环中确认指纹 {', '.join(wanted)}，签名核验终止（不降级放行）")
 
     # inline_document=True（clearsigned 清单，见 _PIN_SIG_CLEARTEXT）：签名与明文同在一份文件里，
     # 单文件验签——两文件式 `gpg --verify sig doc` 对 cleartext 输入会 NODATA（真链路预演实测），
@@ -1079,7 +1160,7 @@ def _verify_gpg_artifact(
         return _hard_fail("gpg --verify 无法执行，签名核验终止")
     status = checked.stdout or b""
     # 判据三条同时成立：GOODSIG + VALIDSIG（签名可被环内钥匙验通）、无 ERRSIG/BADSIG、
-    # 且**实际签名的那把钥匙属于钉定指纹那把钥匙的主钥/子钥集合**。
+    # 且**实际签名的那把钥匙属于集合内某把已钉主钥的主钥/子钥集合**。
     # 最后一条为什么要用集合而不是逐字比钉定值：GnuPG 的 VALIDSIG 首字段报的是**签名子钥**
     # 指纹，若上游用子钥签名而这里硬比主钥指纹，就会把合法产物判成失败（假红比漏检更难排查）。
     lines = status.splitlines()
@@ -1091,9 +1172,11 @@ def _verify_gpg_artifact(
     if not good or bad or not signer or not signer <= key_fprs:
         # status 仅用于把状态行原文打进报错供人看，不参与判定
         return _hard_fail(
-            f"签名核验未通过（需 GOODSIG+VALIDSIG，且签名钥匙属于钉定指纹 {fingerprint}）:\n" + status.decode("latin-1")
+            f"签名核验未通过（需 GOODSIG+VALIDSIG，且签名钥匙属于已钉定的 {len(wanted)} 把主钥之一）:\n"
+            + status.decode("latin-1")
         )
-    print(f"[build] {desc} GPG 签名核验通过（{fingerprint}）")
+    signer_text = "、".join(sorted(item.decode("ascii").upper() for item in signer))
+    print(f"[build] {desc} GPG 签名核验通过（签发者 {signer_text}）")
     return True
 
 
@@ -1141,10 +1224,11 @@ ADVISORY_ADOPT_ACK = "ADVISORY-ADOPT-ACKNOWLEDGED"
 #   raw      响应体就是哈希本身，形如 "<64hex>" 或 "<64hex>  <文件名>"（gyan.dev 的 .sha256）。
 #   shasums  多行 "<64hex>  <文件名>"，按文件名取对应那一行（nodejs.org 的 SHASUMS256.txt）。
 #   github   GitHub Release JSON，按 assets[].name 精确匹配后取该资产的 digest（"sha256:<64hex>"）。
-#   github-monthly  GitHub releases **列表** JSON：解析「最新月末 autobuild 标签」，取该标签下匹配
-#             asset_glob 的唯一资产的 digest 与直链。与固定标签档（github）的差别在于 URL/资产名/
-#             摘要不再静态互证，而是**在同一次 API 响应里成套产出**、由解析时刻决定新鲜度
-#             （判据与下载直链必须取自同一次解析，见 _parse_monthly_releases）。
+#   github-monthly  GitHub releases **列表** JSON：解析「最新月末 autobuild 标签」，在该标签下按
+#             asset_glob 选**最高稳定代次**的唯一资产，取它的 digest 与直链（代次不写死在 glob 里，
+#             上游发新稳定代次自动跟进；同一代次多份仍拒绝，见 _parse_monthly_releases）。
+#             与固定标签档（github）的差别在于 URL/资产名/摘要不再静态互证，而是**在同一次 API
+#             响应里成套产出**、由解析时刻决定新鲜度（判据与下载直链必须取自同一次解析）。
 _PIN_KIND_RAW = "raw"
 _PIN_KIND_SHASUMS = "shasums"
 _PIN_KIND_GITHUB = "github"
@@ -1167,8 +1251,9 @@ _PIN_SIG_DETACHED = "detached"
 # nodejs.org/dist/index.json 选出的最新 LTS，版本每次构建都可能不同，硬写某个版本会拉到别的版本的清单、
 # 恒失配——且失配原因会被误读成「内置表填错了」。
 # asset 只在 shasums / github 两档需要（清单里的文件名 / GitHub 资产名），留空时按本次下载文件名匹配。
-# fingerprint 只在 signed 档需要：留空 = 未登记 = 该槽**不可 adopt**（见 _pin_source_is_adoptable），
-# 没钉住钥匙指纹的「signed」等于没验。
+# fingerprints 只在 signed 档需要（空白分隔的 40 位主钥指纹）：留空 / 任一项形状非法 = 未登记 =
+# 该槽**不可 adopt**（见 _pin_fingerprint_set 与 _pin_source_is_adoptable），没钉住钥匙指纹的「signed」
+# 等于没验。单钥时代该字段名为 fingerprint，2026-12-06 起改为集合以容纳 node 的多位 release manager。
 _PIN_SOURCE_TABLE: dict[str, dict[str, dict[str, str]]] = {
     # "*" = 对所有运行时键生效，与 _env_pins() 接受 "any"/"*" 同一口径：node 的清单 URL 与平台
     # 无关（同一份 SHASUMS256.txt 里按文件名分列），写五遍只会埋下「改了四个忘了第五个」的漂移。
@@ -1181,15 +1266,26 @@ _PIN_SOURCE_TABLE: dict[str, dict[str, dict[str, str]]] = {
             "sig_kind": _PIN_SIG_CLEARTEXT,
             "trust": PIN_TRUST_SIGNED,
             "kind": _PIN_KIND_SHASUMS,
-            # Node.js 发布钥匙的**完整 40 位主钥指纹**（2026-11-01 三通道同值登记，缺一不登记）：
-            # ① v26.13.0 SHASUMS256.txt.asc 的 ERRSIG/VALIDSIG 签发者指纹（Richard Lau）；
-            # ② keys.openpgp.org 按 keyid C43CEC45C17AB93C recv 后 --list-keys 的 fpr 行——即构建期
-            #    _verify_gpg_artifact 的取钥通道，本机实测可通；
-            # ③ nodejs/node 官方 README「Release keys」段明文列有同一指纹。
-            # 与 2026-10-18 evidence 记录的 v24.22.0 签名者同钥（跨 LTS 线稳定）。上游换签发钥匙时
-            # 验签不过 → adopt 回退本表 → 若 LTS 已漂移则由下载比对终止：换钥须人工重核后换指纹，
-            # 不得为过验签放宽判定。取数读数记 docs/agent-reference/measured-evidence.md。
-            "fingerprint": "C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C",
+            # Node.js 发布钥匙的**完整 40 位主钥指纹集合**（2026-12-06 扩充为官方在位全量）。
+            # 为什么从单钥改成集合：node 每次发版由不同 release manager 签名（v26.13.0 是 Richard Lau
+            # C82FA3AE…，v26.14.0 是 Antoine du Hamel 5BE8A3F6…），单钥口径令 adopt 在上游换人签发时
+            # 必然 ERRSIG/NO_PUBKEY 回退，等于「动态判据」每逢换人就失效一次。
+            # 取值来源只有一个：nodejs/node 官方 README「Release keys」段的 **Primary GPG keys for
+            # Node.js Releasers** 全量（2026-12-06 实测 8 把），逐项为完整 40 位主钥指纹；核对通道
+            # ① 该段明文；② keys.openpgp.org 按指纹 recv 后 --list-keys 的 fpr 行——即构建期取钥通道。
+            # 集合不是放宽判定：验签仍须 GOODSIG+VALIDSIG，且签名者必须落在集合内已导入钥匙的主钥/
+            # 子钥集合里；新增/更换签发钥匙须人工重核官方 README 后改这一处，不得按「让本次过」回填。
+            # 取数读数记 docs/agent-reference/measured-evidence.md（2026-12-06 节）。
+            "fingerprints": (
+                "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356 "  # Antoine du Hamel（v26.14.0 签发者）
+                "DD792F5973C6DE52C432CBDAC77ABFA00DDBF2B7 "  # Juan José Arboleda
+                "CC68F5A3106FF448322E48ED27F5E38D5B0A215F "  # Marco Ippolito
+                "890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4 "  # Rafael Gonzaga
+                "C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C "  # Richard Lau（v26.13.0 签发者）
+                "108F52B48DB57BB0CC439B2997B01419BD92F80A "  # Ruy Adorno
+                "655F3B5C1FB3FA8D1A0CA6BDE4A7D232B936D2FD "  # Stewart X Addison
+                "A363A499291CBBC940DD62E41F10027AF002F8B0"  # Ulises Gascón
+            ),
             # asset 模板由 _format_pin_url 代入本次解析出的下载文件名（文件名含版本与平台，硬写会漂移）。
             "asset": "{filename}",
         },
@@ -1213,10 +1309,12 @@ _PIN_SOURCE_TABLE: dict[str, dict[str, dict[str, str]]] = {
             "url": "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=100",
             "trust": PIN_TRUST_ADVISORY,
             "kind": _PIN_KIND_GITHUB_MONTHLY,
-            # 月末标签下的资产名内嵌版本与 commit hash（如 ffmpeg-n9.0.2-39-g7adfbe40dc-…），
-            # 逐字写死会随标签漂移，故按形态匹配：非 shared 的 9.0 系 linux64 tar.xz 恰好一个
-            # （实测 2026-11-01：-gpl-9.0 与 -gpl-shared-9.0 两种后缀并存，glob 后缀天然排除 shared）。
-            "asset_glob": "ffmpeg-n*-linux64-gpl-9.0.tar.xz",
+            # 月末标签下的资产名内嵌版本与 commit hash（如 ffmpeg-n9.1-7-gb19b76de55-…）。glob **不写死代次**：
+            # `-gpl-[0-9]*` 只要求 `-gpl-` 后紧跟数字，天然排除 `-gpl-shared-9.1`（多一段 shared）与
+            # `ffmpeg-N-…-gpl.tar.xz`（夜间构建，gpl 后无版本）；代次的取舍交给 _parse_monthly_releases
+            # 的「最高稳定代次」规则。这样上游把 9.1 换成 9.2/10.0 时无需改表（2026-12-06 实况：写死 9.0
+            # 的旧 glob 在上游只发 9.1 后命中 0 个，adopt 静默回退旧直链）。
+            "asset_glob": "ffmpeg-n*-linux64-gpl-[0-9]*.tar.xz",
             "adopt_ack": ADVISORY_ADOPT_ACK,
         },
     },
@@ -1226,7 +1324,7 @@ _PIN_SOURCE_TABLE: dict[str, dict[str, dict[str, str]]] = {
             "url": "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=100",
             "trust": PIN_TRUST_ADVISORY,
             "kind": _PIN_KIND_GITHUB_MONTHLY,
-            "asset_glob": "ffmpeg-n*-linuxarm64-gpl-9.0.tar.xz",
+            "asset_glob": "ffmpeg-n*-linuxarm64-gpl-[0-9]*.tar.xz",
             "adopt_ack": ADVISORY_ADOPT_ACK,
         },
     },
@@ -1239,6 +1337,11 @@ _PIN_SOURCE_OVERRIDE: str | None = None
 # 同一槽位一轮构建里被问多次，对同一清单反复请求既慢又容易被上游限流。**只缓存成功值**：一次超时不该
 # 把整轮构建的在线核对钉死在「拉不到」上——失败路径保持可重试，代价只是多一次请求（清单只有几 KB）。
 _PIN_ONLINE_CACHE: dict[tuple[str, str], tuple[float, str]] = {}
+
+# 本次构建每个槽位**实际按哪一份值校验**（(运行时键, 槽位) → 短说明）。只用于日志与失败报文：
+# 上游漂移时最常见的问题是「到底是内置表还是在线值在起作用」，把来源写进校验行与 FATAL 报文，
+# 排障不必再从整段构建日志里倒推。不参与任何判定，也不跨进程保留。
+_PIN_DECISION: dict[tuple[str, str], str] = {}
 
 # _download_nodejs 解析出的本次版本与下载文件名：node 清单 URL 的 {version} 与 shasums 的
 # 文件名匹配都靠它。置空 = 还没解析，此时含占位符的清单一律跳过（不拼残缺 URL）。
@@ -1338,16 +1441,26 @@ def _parse_online_sha256(payload: str, kind: str, asset: str) -> str:
     return token if _SHA256_PATTERN.fullmatch(token) else ""
 
 
+def _pin_fingerprint_set(entry: dict[str, str]) -> tuple[str, ...]:
+    # signed 档登记的是**允许签发钥匙集合**（`fingerprints`，空白分隔的 40 位主钥指纹）。
+    # 形状关与单钥时代同一条判据：任何一个 token 不是 40 位十六进制即整条判空——只取合法 token
+    # 会让「拼错一把钥匙」静默变成「少钉一把」，与「填个像样字符串就放行」是同一族失效。
+    tokens = entry.get("fingerprints", "").split()
+    if not tokens or any(not _FINGERPRINT_PATTERN.fullmatch(token.lower()) for token in tokens):
+        return ()
+    return tuple(dict.fromkeys(token.lower() for token in tokens))
+
+
 def _pin_source_is_adoptable(entry: dict[str, str]) -> bool:
     # adopt 的准入门，两条互斥路径：
-    #   signed   —— 指纹必须已钉（40 位十六进制）。尤其 fingerprint 留空时：没钉住钥匙就说「走签名档」，
-    #               等于把验签这一步省掉，adopt 会退化成「同源清单做什么就是什么」——正是
-    #               PIN_TRUST_ADVISORY 注释里点名的失效形态。
+    #   signed   —— 指纹集合必须已登记且逐项过形状关（见 _pin_fingerprint_set）。尤其集合为空时：
+    #               没钉住钥匙就说「走签名档」，等于把验签这一步省掉，adopt 会退化成「同源清单做什么
+    #               就是什么」——正是 PIN_TRUST_ADVISORY 注释里点名的失效形态。
     #   advisory —— 仅当该槽**逐条登记**了 ADVISORY_ADOPT_ACK 放行标记（2026-11-01 用户批准的
     #               供应链取舍，理由与登记槽位见该常量注释）。未登记即维持旧行为：永不采纳。
     trust = entry.get("trust", "")
     if trust == PIN_TRUST_SIGNED:
-        return bool(_FINGERPRINT_PATTERN.fullmatch(entry.get("fingerprint", "").strip().lower()))
+        return bool(_pin_fingerprint_set(entry))
     if trust == PIN_TRUST_ADVISORY:
         return entry.get("adopt_ack", "").strip() == ADVISORY_ADOPT_ACK
     return False
@@ -1381,12 +1494,27 @@ _MONTHLY_RESOLVED: dict[tuple[str, str], dict[str, str]] = {}
 # calendar.monthrange 处理）；「latest」「日更标签」在 fullmatch 处被整体排除——滚动别名重传即换字节，
 # 会让同一构建的判据与产物脱钩，月末标签实测 URL 与 digest 双双不可变（可回溯到 2024-10-31）。
 _MONTHLY_TAG_PATTERN = re.compile(r"^autobuild-(\d{4})-(\d{2})-(\d{2})-\d{2}-\d{2}$")
+# 资产名尾部的稳定代次（`…-gpl-9.1.tar.xz` / `…-gpl-8.1.tar.xz`）。**只认紧跟在 `-gpl-` 后的数字**：
+# shared 变体（`-gpl-shared-9.1.tar.xz`）与夜间构建（`-gpl.tar.xz`）因此天然落空，不会被当成候选。
+# 代次用 tuple[int, ...] 比较，(10, 0) > (9, 1) 成立，不依赖字符串序。
+_MONTHLY_ASSET_VERSION_PATTERN = re.compile(r"-gpl-(?P<version>\d+(?:\.\d+)*)\.tar\.xz$")
+
+
+def _monthly_asset_version(name: str) -> tuple[int, ...]:
+    # 解析资产名里的稳定代次；不是「-gpl-<数字>」收尾的一律返回空元组（由调用方按「glob 太宽」拒绝）。
+    matched = _MONTHLY_ASSET_VERSION_PATTERN.search(name)
+    if not matched:
+        return ()
+    return tuple(int(part) for part in matched.group("version").split("."))
 
 
 def _parse_monthly_releases(raw_text: str, glob: str, slot: str) -> dict[str, str] | None:
-    # 月末解析（**纯解析、无网络**）：从 releases 列表 JSON 里选最新月末标签 → 匹配唯一资产 →
-    # 取 digest/直链。任何一步不成即 None，由调用方按「本次不参与判定」处置并回退内置表——
+    # 月末解析（**纯解析、无网络**）：从 releases 列表 JSON 里选最新月末标签 → 在该标签内选**最高稳定代次**
+    # 的唯一资产 → 取 digest/直链。任何一步不成即 None，由调用方按「本次不参与判定」处置并回退内置表——
     # 解析失败属于「回退档接管」，与「产物完整性存疑必须终止」是两类事。
+    # 为什么按「最高代次」而不是「锁定某个代次」：上游把 9.0 换成 9.1 时旧 glob 命中 0 个，adopt 会
+    # 静默回退到旧直链（2026-12-06 实况）。代次不写死在 glob 里，上游发新稳定代次即可自动跟进；
+    # 同一代次出现多份（复建/多 commit）时仍拒绝——那种歧义无法用「更高」消解，宁可回退也不猜。
     if not glob:
         print(f"[build][warn] 槽位 {slot} 的月末解析条目缺 asset_glob 配置，本次不参与判定")
         return None
@@ -1414,22 +1542,43 @@ def _parse_monthly_releases(raw_text: str, glob: str, slot: str) -> dict[str, st
         return None
     monthend.sort(key=lambda item: item[:3], reverse=True)
     tag, release = monthend[0][3], monthend[0][4]
-    # 资产按形态匹配且**必须恰好一个**：0 个说明标签内容变了，多于 1 个说明 glob 放得太宽——
-    # 两种都宁可回退也不猜（猜错一次就把「判据」钉到别的资产上）。
+    # 资产按形态匹配后选**最高稳定代次**：0 个说明标签内容变了；命中的资产名不带 `-gpl-<代次>` 后缀
+    # 说明 glob 放得太宽；同一代次多份说明无法消解歧义——三种都宁可回退也不猜（猜错一次就把「判据」
+    # 钉到别的资产上）。
     candidates = [
         asset
         for asset in release.get("assets", [])
         if isinstance(asset, dict) and fnmatch.fnmatchcase(str(asset.get("name", "")), glob)
     ]
-    if len(candidates) != 1:
+    if not candidates:
+        print(f"[build][warn] 槽位 {slot} 在 {tag} 下按 {glob} 匹配到 0 个资产，本次不参与判定")
+        return None
+    ranked: dict[tuple[int, ...], list[dict[str, Any]]] = {}
+    unversioned: list[str] = []
+    for asset in candidates:
+        asset_name = str(asset.get("name", ""))
+        version = _monthly_asset_version(asset_name)
+        if not version:
+            unversioned.append(asset_name)
+            continue
+        ranked.setdefault(version, []).append(asset)
+    if unversioned:
         print(
-            f"[build][warn] 槽位 {slot} 在 {tag} 下按 {glob} 匹配到 {len(candidates)} 个资产（期望恰 1 个），"
-            "本次不参与判定"
+            f"[build][warn] 槽位 {slot} 在 {tag} 下命中了不带稳定代次后缀的资产 {unversioned[:3]}"
+            f"（共 {len(unversioned)} 个），glob 过宽，本次不参与判定"
         )
         return None
-    name = str(candidates[0].get("name", ""))
-    download_url = str(candidates[0].get("browser_download_url", ""))
-    digest = str(candidates[0].get("digest", ""))
+    generation = max(ranked)
+    selected = ranked[generation]
+    if len(selected) != 1:
+        print(
+            f"[build][warn] 槽位 {slot} 在 {tag} 下代次 {'.'.join(map(str, generation))} 命中 "
+            f"{len(selected)} 个资产（同一代次多份，无法消歧），本次不参与判定"
+        )
+        return None
+    name = str(selected[0].get("name", ""))
+    download_url = str(selected[0].get("browser_download_url", ""))
+    digest = str(selected[0].get("digest", ""))
     if digest.startswith("sha256:"):  # GitHub 资产 digest 的前缀形态，与 _parse_online_sha256 同口径
         digest = digest[len("sha256:") :]
     if not (_SHA256_PATTERN.fullmatch(digest) and name and download_url.startswith("https://")):
@@ -1440,7 +1589,10 @@ def _parse_monthly_releases(raw_text: str, glob: str, slot: str) -> dict[str, st
         print(f"[build][warn] 槽位 {slot} 的月末直链主机不在允许清单内（{download_url}），本次不参与判定")
         return None
     resolved = {"tag": tag, "asset": name, "digest": digest, "url": download_url}
-    print(f"[build] 槽位 {slot} 月末解析：{tag} / {name}（digest {digest[:12]}…）")
+    print(
+        f"[build] 槽位 {slot} 月末解析：{tag} / {name}"
+        f"（代次 {'.'.join(map(str, generation))}，候选 {len(candidates)} 个取最高，digest {digest[:12]}…）"
+    )
     return resolved
 
 
@@ -1506,7 +1658,7 @@ def _fetch_online_pin(entry: dict[str, str], slot: str) -> str:
                 document,
                 sig_path,
                 _format_pin_url(entry.get("sig_url", ""), slot),
-                entry.get("fingerprint", "").strip().lower(),
+                _pin_fingerprint_set(entry),
                 desc,
                 strict=False,
                 inline_document=inline,
@@ -1546,10 +1698,13 @@ def _online_pin(slot: str) -> str:
     return value
 
 
-def _apply_online_pin_source(merged: dict[str, str]) -> None:
+def _apply_online_pin_source(merged: dict[str, str], *, fixed_slots: set[str] | None = None) -> None:
     # 在线来源层的落点（默认 off，语义见本节头注释）。**只增不改**：在线值要么被采纳、要么只用于
     # 比对与提示；内置表与 DLR_RUNTIME_SHA256 已经给出的值永不被在线值静默覆盖——否则上游一次
     # 重传就能改写判据，钉定也就不再是一条独立的证据。
+    # fixed_slots = 由 DLR_RUNTIME_SHA256 显式注入的槽位：那是操作者钉死的复现基线，在线值只用于
+    # 告警、绝不覆盖（想跟随上游就别注入该槽）。
+    fixed = fixed_slots or set()
     mode = pin_source_mode()
     if mode == PIN_SOURCE_OFF:
         return
@@ -1560,20 +1715,34 @@ def _apply_online_pin_source(merged: dict[str, str]) -> None:
             continue  # 该槽没有可拉的官方清单（evermeet 不公布哈希），维持它原有的满足方式
         online = _online_pin(slot)
         if not online:
+            _PIN_DECISION[(key, slot)] = "内置钉定表（在线清单未参与判定）"
             continue  # 拉取失败 / 形状非法已在 _fetch_online_pin 里说明，此处不重复打印
         pinned = merged.get(slot, "")
         if not pinned:
             # 内置表这一槽本来就空：在线值只作提示。放行与否仍由 _download_file 的既有闸口决定
             # （那个闸口按 require_pinned_hashes() 决定终止还是告警），本层不抢它的判定。
+            _PIN_DECISION[(key, slot)] = "内置表未钉定（在线值仅供核对）"
             print(f"[build][warn] 槽位 {key}/{slot} 内置表未钉定，在线清单值 {online} 仅供人工核对，不参与判定")
             continue
+        if slot in fixed:
+            _PIN_DECISION[(key, slot)] = "DLR_RUNTIME_SHA256（人工注入，在线值不覆盖）"
+            if online != pinned:
+                print(
+                    f"[build][warn] 槽位 {key}/{slot} 在线清单与人工注入值不一致（注入 {pinned[:12]}…、"
+                    f"在线 {online[:12]}…）；按注入值判定——复现构建优先于跟随上游"
+                )
+            else:
+                print(f"[build] 槽位 {key}/{slot} 在线清单与人工注入值一致（{online[:12]}…）")
+            continue
         if online == pinned:
+            _PIN_DECISION[(key, slot)] = "内置表（在线清单与之一致）"
             print(f"[build] 槽位 {key}/{slot} 在线清单与内置钉定一致（{online[:12]}…）")
             continue
         # 走到这里 = 上游清单与内置表不一致，即上游已发新版本（或内置值需要重新核对）。
         if mode == PIN_SOURCE_VERIFY:
             # verify 档**绝不写入**：把它写进期望值就等于跳过「人工回填内置表」这道闸口，
             # 而那道闸口同时也是「发布前重新确认版本代次 / 体积 / 冒烟」的触发点。
+            _PIN_DECISION[(key, slot)] = "内置表（verify 档：在线值仅比对）"
             shown = pinned if pinned else UNVERIFIED_PIN
             msg = (
                 f"槽位 {key}/{slot} 的上游清单与内置钉定表不一致：内置 {shown}、在线 {online}。"
@@ -1586,6 +1755,7 @@ def _apply_online_pin_source(merged: dict[str, str]) -> None:
         if not _pin_source_is_adoptable(entry):
             # advisory 档：清单与产物同源同服务器，把它当判据等于把钉定降级成 TOFU——除非该槽
             # 已逐条登记 ADVISORY_ADOPT_ACK 放行标记（那是一次经用户批准的有意识取舍）。
+            _PIN_DECISION[(key, slot)] = "内置表（advisory 档未登记放行标记）"
             print(
                 f"[build][warn] 槽位 {key}/{slot} 的在线清单属 {PIN_TRUST_ADVISORY} 档"
                 f"（清单与产物同源同服务器，无独立认证），且未登记 {ADVISORY_ADOPT_ACK} 放行标记，"
@@ -1596,6 +1766,11 @@ def _apply_online_pin_source(merged: dict[str, str]) -> None:
             "清单已过钉定指纹验签"
             if entry.get("trust", "") == PIN_TRUST_SIGNED
             else f"该槽已登记 {ADVISORY_ADOPT_ACK}（同源清单的显式放行，2026-11-01 用户批准）"
+        )
+        _PIN_DECISION[(key, slot)] = (
+            "在线清单（adopt：signed 验签通过）"
+            if entry.get("trust", "") == PIN_TRUST_SIGNED
+            else "在线清单（adopt：advisory 已登记放行）"
         )
         print(f"[build] 槽位 {key}/{slot} 采用在线清单值（{online[:12]}…）：{reason}")
         merged[slot] = online
@@ -1645,10 +1820,15 @@ def _download_file(url: str, dest: Path, desc: str, *, slot: str) -> None:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     actual = h.hexdigest()
+    source = _PIN_DECISION.get((runtime_slot_key(), slot), "官方签名档（GPG 验签）" if signature_mode else "内置钉定表")
     if _is_pinned(expected):
         if expected != actual:
-            raise SystemExit(f"[build][FATAL] {dest.name} SHA256 不匹配（期望 {expected}，实际 {actual}），已终止构建")
-        print(f"[build] {dest.name} SHA256 校验通过（{slot or dest.name}）")
+            raise SystemExit(
+                f"[build][FATAL] {dest.name} SHA256 不匹配（期望 {expected}，实际 {actual}；"
+                f"本次判据来源：{source}），已终止构建。若为上游版本漂移，请确认在线清单可用，"
+                f"或按官方渠道核对后回填 build_exe.py 的 _PINNED_RUNTIME_SHA256"
+            )
+        print(f"[build] {dest.name} SHA256 校验通过（{slot or dest.name}，判据来源：{source}）")
         # 签名核验只在**哈希已过**之后做：对一份连内容都没核过的产物验签没有意义。
         _verify_official_signature(dest, slot, desc)
     elif signature_mode:
@@ -1660,7 +1840,7 @@ def _download_file(url: str, dest: Path, desc: str, *, slot: str) -> None:
         # 不抛，旧实现无条件落「核验通过」审计行，与跳过日志自相矛盾。
         signature_ok = _verify_official_signature(dest, slot, desc)
         # 签名档没有可比对的公布哈希：把实测哈希留在构建日志里作事后审计线索（发布产物版本异常时
-        # 唯一的可比对记录）。取数点已是 evermeet 版本化直链（ffmpeg-9.0.2.zip），URL 本身即钉住版本——
+        # 唯一的可比对记录）。取数点已是 evermeet 版本化直链（现为 ffmpeg-9.1.zip），URL 本身即钉住版本——
         # 旧滚动别名端点只钉得住「谁签的」、钉不住「哪个版本」的历史限制不再成立。
         if signature_ok:
             print(f"[build] {desc} 官方签名核验通过（{slot}），实测 SHA256={actual}")
@@ -1724,8 +1904,9 @@ def _assert_no_release_temp_residue() -> None:
 
 # 下载并解压匹配当前平台的 Node.js LTS 到 target_dir/node/，返回是否成功
 def _download_nodejs(target_dir: Path) -> bool:
-    # 用官方 dist 源（https://nodejs.org/dist/）自动选取「最新 LTS」× 当前平台/架构的包并解压到
-    # target_dir/node/；LTS 随上游漂移正是钉定表的人工闸口（见 _PINNED_RUNTIME_SHA256 注释）。
+    # 用官方 dist 源（https://nodejs.org/dist/）在**声明兼容主版本内**选取最新 LTS × 当前平台/架构的包
+    # 并解压到 target_dir/node/。补丁/次版本随上游自动跟进（发布路径的判据来自 GPG 验签通过的在线
+    # 清单，见 _PIN_SOURCE_TABLE），跨主版本必须人工改 pyproject 声明——理由见 read_supported_node_majors。
     # 两个临时件在 try **之前**声明，finally 才能在「版本清单已取到、归档还没建起来」这类
     # 早失败上也照样执行（未创建的条目由 _purge_release_temp_files 的存在性判定自然跳过）。
     archive: Path | None = None
@@ -1737,7 +1918,7 @@ def _download_nodejs(target_dir: Path) -> bool:
         if not lts:
             print("[build] 未找到 Node.js LTS 版本，跳过 node 下载")
             return False
-        version = lts[0]["version"]  # 如 "v22.5.1"
+        version = _select_node_lts(lts)  # 如 "v26.14.0"；限定在 pyproject 声明的主版本内
 
         # 平台/架构映射与运行时钉定键共用模块级常量（见 _NODE_PLATFORM_MAP 上方注释）
         node_plat = _NODE_PLATFORM_MAP.get(sys.platform)
@@ -1798,25 +1979,29 @@ def _download_nodejs(target_dir: Path) -> bool:
 #             Apple Silicon 经 Rosetta 2 执行同一份构建；不公布 SHA256，只给与产物同名追加 `.sig` 的 GPG 签名。
 #             旧的 Download API（getrelease[/…]/zip[/sig]）已被上游下架（页面写明 "This endpoint has been
 #             removed due to exorbitant abuse"，实测 410 + JSON `{"code":410}`），本表改用页面直接列出的
-#             **版本化直链**（ffmpeg-9.0.2.zip，实测 Content-Length 26,198,325 B）：URL 与签名对象双双不可变，
+#             **版本化直链**（现为 ffmpeg-9.1.zip；9.0.2 时代实测 Content-Length 26,198,325 B）：URL 与签名对象双双不可变，
 #             代价是升级要人工换版本号并重核签名。页面虽另列 `./apple-silicon-arm` 条目，是否已有原生
 #             arm64 构建**未实测**，上方结论在实测前维持不变。刻意不用 Homebrew bottle：其 11 个
 #             runtime_deps（dav1d/lame/libvmaf/libvpx/openssl@3/opus/sdl2-compat/svt-av1/x264/x265/xz）的
 #             dylib 位于 Homebrew 前缀下的**其他 formulae**、不在 tarball 内，直接打进去只会得到
 #             `dyld: Library not loaded` 的坏产物。
-#   linux   → BtbN FFmpeg-Builds 的 n9.0 系列资产：选它是因为有**可人工核对的公布哈希**——api.github.com
+#   linux   → BtbN FFmpeg-Builds 的 n9.1 系列资产：选它是因为有**可人工核对的公布哈希**——api.github.com
 #             的 release asset 带 `digest: sha256:<64hex>`（平台公布的哈希文档，不是本地下载自算）；取
-#             `-gpl-9.0` 与 gyan/evermeet 的 9.0.x 同代次，避免三平台各拉一条不同代次的 ffmpeg。标签必须钉
-#             **月末 autobuild**（现钉 autobuild-2026-08-31-13-27），绝不用 `latest` 或日更标签：`latest` 是
+#             `-gpl-9.1` 与 gyan/evermeet 的 9.1 同代次，避免三平台各拉一条不同代次的 ffmpeg。标签必须钉
+#             **月末 autobuild**（现钉 autobuild-2026-11-30-12-45），绝不用 `latest` 或日更标签：`latest` 是
 #             滚动别名（同名资产反复重传，digest 天天变），日更标签实测只保留约两周（钉它等于预埋一次 404），
 #             月末标签实测保留到 2024-10-31、URL 与 digest 双双不可变。代价：内置版本落后于上游 latest
-#             （现为 n9.0.1-11-ge47273f4d9，latest 已到 n9.0.2），升级须人工换标签 + 换钉定值；资产体积
-#             实测 2026-09-27：linux64 126,600,656 B、linuxarm64 108,761,296 B，体积门禁须按
+#             （现为 n9.1-7-gb19b76de55，与上游 9.1 同步），升级须人工换标签 + 换钉定值；资产体积
+#             实测 2026-12-06：linux64 64,532,092 B、linuxarm64 54,513,760 B，体积门禁须按
 #             report_bundle_size.py 实跑复核，不估算。
 #   [2026-11-01 第二次改定，用户批准] linux 两槽直链升级为「构建期解析最新月末标签」（adopt 档，
 #   见 _PIN_SOURCE_TABLE 与 _parse_monthly_releases），本表静态直链退为**回退基线**：在线解析失败时
 #   整对回退（URL+内置哈希同批一致、不可变、带外可验），版本滞后但显式告警；windows 槽滚动别名保持
 #   静态，其判据（.sha256）与产物同版本滚动，回退后旧哈希对滚动产物失配即 fail-closed。
+#   [2026-12-06 抬到 9.1] BtbN 月末标签 autobuild-2026-11-30-12-45 下只发 9.1 资产（9.0 已消失），
+#   adopt 的 `-gpl-9.0` glob 命中 0 个而静默回退到 8 月的 9.0.1；本表直链与钉定值同批换到该标签，
+#   gyan 滚动别名（页面 release-version 9.1）与 evermeet 版本化直链（ffmpeg/ffprobe-9.1.zip，签名
+#   主钥/子钥未变）同批抬版，三平台继续同代次。
 #   [历史注] linux 两槽曾用 johnvansickle static 构建，换走的唯一原因是它只发 *.md5、无 SHA256，导致
 #   --strict 长期拦下发布（体积读数见钉定表上方历史注）。两条运行期源（src/ffmpeg_install.py /
 #   src/ffmpeg_master_download.py，类别 ②）与本表**互不覆盖**：那里仍按「gyan.dev 为默认唯一自动路径、
@@ -1824,17 +2009,26 @@ def _download_nodejs(target_dir: Path) -> bool:
 #   「BtbN master 无 .sha256 文档」结论的反驳。
 _FFMPEG_DOWNLOAD_URLS: dict[str, str] = {
     "windows-x64": "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
-    "macos-x64": "https://evermeet.ca/ffmpeg/ffmpeg-9.0.2.zip",
-    "macos-arm64": "https://evermeet.ca/ffmpeg/ffmpeg-9.0.2.zip",
+    "macos-x64": "https://evermeet.ca/ffmpeg/ffmpeg-9.1.zip",
+    "macos-arm64": "https://evermeet.ca/ffmpeg/ffmpeg-9.1.zip",
     "linux-x64": (
         "https://github.com/BtbN/FFmpeg-Builds/releases/download/"
-        "autobuild-2026-08-31-13-27/ffmpeg-n9.0.1-11-ge47273f4d9-linux64-gpl-9.0.tar.xz"
+        "autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz"
     ),
     "linux-arm64": (
         "https://github.com/BtbN/FFmpeg-Builds/releases/download/"
-        "autobuild-2026-08-31-13-27/ffmpeg-n9.0.1-11-ge47273f4d9-linuxarm64-gpl-9.0.tar.xz"
+        "autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz"
     ),
 }
+
+
+def _macos_pinned_ffmpeg_generation() -> tuple[int, ...]:
+    # 从内置的 evermeet 版本化直链里反解代次（如 ffmpeg-9.1.zip → (9, 1)）。macOS 链没有在线抬版层，
+    # 只用于把「linux 已自动跟进、macOS 仍停在旧代次」这件事显式告警；解析不出就返回空元组、不告警。
+    matched = re.search(r"/ffmpeg-(\d+(?:\.\d+)*)\.zip$", _FFMPEG_DOWNLOAD_URLS.get("macos-x64", ""))
+    if not matched:
+        return ()
+    return tuple(int(part) for part in matched.group(1).split("."))
 
 
 def _ffmpeg_source_url() -> str:
@@ -1843,7 +2037,7 @@ def _ffmpeg_source_url() -> str:
     # 「拼出一条不存在的 URL 再被 except 吞掉」正是来源表 macos 条要防的失效形态。
     key = runtime_slot_key()
     # adopt 档的月末解析：linux 槽的下载直链与判据 digest 必须同源（同一次 API 响应），URL 随判据
-    # 一起换成本次解析出的资产——判据是 10-31 标签的 digest、下载却走内置 08-31 直链 = 恒失配的假红。
+    # 一起换成本次解析出的资产——判据是本次解析标签的 digest、下载却走内置直链 = 恒失配的假红。
     # 先触发 _online_pin（带缓存）把 _MONTHLY_RESOLVED 填上，再取直链。解析不可用时回退内置直链：
     # 那是最后一次人工核对过的不可变标签，与内置哈希整对一致，只是版本滞后（显式告警，不静默）。
     entry = _online_pin_entry("ffmpeg")
@@ -1851,7 +2045,20 @@ def _ffmpeg_source_url() -> str:
         _ = _online_pin("ffmpeg")  # 触发解析（带缓存）；digest 由 _download_file 的钉定比对消费
         resolved = _MONTHLY_RESOLVED.get((key, "ffmpeg"))
         if resolved:
-            print(f"[build] ffmpeg 下载采用在线解析直链（{resolved['tag']}，最新月末构建）")
+            generation = _monthly_asset_version(resolved["asset"])
+            generation_text = ".".join(map(str, generation)) if generation else resolved["asset"]
+            print(f"[build] ffmpeg 下载采用在线解析直链（{resolved['tag']}，最新月末构建，代次 {generation_text}）")
+            # 跨平台代次提示：linux 跟随上游自动抬版，macOS 仍是内置的版本化直链（那条链靠签名钉定、
+            # 上游发新版不会自动跟进）。两者不同代次属预期代价，但**必须显式打出来**，否则「三平台同代次」
+            # 的旧约束会被静默打破；确认要抬 macOS 时改 _FFMPEG_DOWNLOAD_URLS / _EXTRA_EXECUTABLE_URLS
+            # 与对应 .sig 后重核验签。
+            macos_generation = _macos_pinned_ffmpeg_generation()
+            if generation and macos_generation and generation != macos_generation:
+                macos_text = ".".join(map(str, macos_generation))
+                print(
+                    f"[build][warn] ffmpeg 代次跨平台差异：linux 采用 {generation_text}，macOS 内置直链仍为 "
+                    f"{macos_text}（自动跟进上游的预期代价；macOS 抬版需人工改 URL 并重核签名）"
+                )
             return resolved["url"]
         print("[build][warn] ffmpeg 月末解析不可用，回退内置钉定直链（版本可能滞后于上游 latest）")
     if key in _FFMPEG_DOWNLOAD_URLS:
@@ -1865,15 +2072,15 @@ def _ffmpeg_source_url() -> str:
 
 
 # 「与 ffmpeg 分家发布」的第二可执行件：{运行时键: {槽位: 归档 URL}}。
-# 目前只有 macOS 一支：evermeet 的 ffmpeg-9.0.2.zip 里**只有 ffmpeg**，ffprobe 要在同页面另下一份
-# （ffprobe-9.0.2.zip，26,104,193 B；其 .sig 与 ffmpeg 同为已钉主钥的子钥 4E7BEC998E920EE1 签出）。
+# 目前只有 macOS 一支：evermeet 的 ffmpeg-9.1.zip 里**只有 ffmpeg**，ffprobe 要在同页面另下一份
+# （ffprobe-9.1.zip；其 .sig 与 ffmpeg 同为已钉主钥的子钥 4E7BEC998E920EE1 签出，2026-12-06 解析签名包实测）。
 # gyan.dev 与 BtbN 的归档里 ffmpeg+ffprobe 同包，完整性已由该平台的 ffmpeg 槽一并覆盖，故本表
 # **不含** windows/linux 键——给同包成员另立一个没有独立公布值的钉定槽，等于凭空造一个假闸门。
 # 本表的键集合就是「哪些运行时键多一个下载槽位」的唯一事实源：runtime_slots_for() 与
 # scripts/check_runtime_pins.py 的槽位覆盖面都由它推导，不得在第二处再列一遍槽位名。
 _EXTRA_EXECUTABLE_URLS: dict[str, dict[str, str]] = {
-    "macos-x64": {"ffprobe": "https://evermeet.ca/ffmpeg/ffprobe-9.0.2.zip"},
-    "macos-arm64": {"ffprobe": "https://evermeet.ca/ffmpeg/ffprobe-9.0.2.zip"},
+    "macos-x64": {"ffprobe": "https://evermeet.ca/ffmpeg/ffprobe-9.1.zip"},
+    "macos-arm64": {"ffprobe": "https://evermeet.ca/ffmpeg/ffprobe-9.1.zip"},
 }
 
 
@@ -2037,7 +2244,7 @@ def _download_ffmpeg(target_dir: Path) -> bool:
         else:  # Linux
             archive = target_dir / "_ffmpeg_temp.tar.xz"
             temp_paths.append(archive)
-            _download_file(url, archive, "ffmpeg (BtbN FFmpeg-Builds n9.0)", slot="ffmpeg")
+            _download_file(url, archive, "ffmpeg (BtbN FFmpeg-Builds n9.1)", slot="ffmpeg")
             _extract_linux_ffmpeg_binaries(archive, ffmpeg_dir)
 
         print(f"[build] ffmpeg 已安装到 {ffmpeg_dir}")

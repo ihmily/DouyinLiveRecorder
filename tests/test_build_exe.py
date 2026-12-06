@@ -77,7 +77,7 @@ def test_macos_arm64_resolves_to_the_same_evermeet_build_as_x64(monkeypatch: pyt
     monkeypatch.setattr(build_exe, "runtime_slot_key", lambda: "macos-arm64")
     url = build_exe._ffmpeg_source_url()
     assert url == build_exe._FFMPEG_DOWNLOAD_URLS["macos-x64"], "两架构必须共用同一份 evermeet 构建"
-    assert re.fullmatch(r"https://evermeet\.ca/ffmpeg/ffmpeg-\d+\.\d+\.\d+\.zip", url), url
+    assert re.fullmatch(r"https://evermeet\.ca/ffmpeg/ffmpeg-\d+(?:\.\d+){0,2}\.zip", url), url
 
 
 def test_macos_ffmpeg_urls_point_at_immutable_artifacts() -> None:
@@ -92,14 +92,15 @@ def test_macos_ffmpeg_urls_point_at_immutable_artifacts() -> None:
             ("ffprobe", build_exe._EXTRA_EXECUTABLE_URLS[key]["ffprobe"]),
         ):
             assert "getrelease" not in url, f"{key}/{slot} 仍指向上游已 410 下架的别名端点：{url}"
-            assert re.fullmatch(rf"https://evermeet\.ca/ffmpeg/{slot}-(\d+\.\d+\.\d+)\.zip", url), url
+            # evermeet 的版本号形态不固定（9.0.2 是三段、9.1 是两段）：只约束「版本化直链」形状
+            assert re.fullmatch(rf"https://evermeet\.ca/ffmpeg/{slot}-\d+(?:\.\d+){{0,2}}\.zip", url), url
             urls[slot] = url
     # 两架构逐槽相等：分头钉成两个版本等于让 x64/arm64 拉两条不同代次的 ffmpeg
     assert build_exe._FFMPEG_DOWNLOAD_URLS["macos-x64"] == build_exe._FFMPEG_DOWNLOAD_URLS["macos-arm64"]
     assert build_exe._EXTRA_EXECUTABLE_URLS["macos-x64"] == build_exe._EXTRA_EXECUTABLE_URLS["macos-arm64"]
     # 同一次抬版必须两支一起抬：只挪 ffmpeg 会让 full 包里 ffmpeg 与 ffprobe 跨代次共存
-    ffmpeg_ver = re.search(r"-(\d+\.\d+\.\d+)\.zip", urls["ffmpeg"])
-    ffprobe_ver = re.search(r"-(\d+\.\d+\.\d+)\.zip", urls["ffprobe"])
+    ffmpeg_ver = re.search(r"-(\d+(?:\.\d+){0,2})\.zip", urls["ffmpeg"])
+    ffprobe_ver = re.search(r"-(\d+(?:\.\d+){0,2})\.zip", urls["ffprobe"])
     assert ffmpeg_ver is not None and ffprobe_ver is not None, urls
     assert ffmpeg_ver.group(1) == ffprobe_ver.group(1), f"macOS 两支归档版本不一致：{urls}"
 
@@ -114,8 +115,8 @@ def test_linux_ffmpeg_urls_pin_an_immutable_release_tag() -> None:
     for key in ("linux-x64", "linux-arm64"):
         url = build_exe._FFMPEG_DOWNLOAD_URLS[key]
         assert "/releases/download/latest/" not in url, f"{key} 仍钉在滚动别名 latest 上：{url}"
-        # 资产名带具体版本号（n9.0.1-11-g<hash>），与 latest 的 `n9.0-latest-` 形态互斥
-        assert "n9.0-latest-" not in url, f"{key} 的资产名仍是 latest 别名形态：{url}"
+        # 资产名带具体版本号（n9.1-7-g<hash>），与 latest 的 `n9.1-latest-` 形态互斥
+        assert "n9.1-latest-" not in url, f"{key} 的资产名仍是 latest 别名形态：{url}"
         match = re.search(r"/releases/download/(autobuild-\d{4}-\d{2}-\d{2}-\d{2}-\d{2})/", url)
         assert match is not None, f"{key} 未指向带日期的不可变 autobuild 标签：{url}"
         tags.add(match.group(1))
@@ -1603,6 +1604,8 @@ def _clean_pin_layer(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(build_exe, "_NODE_RESOLVED_VERSION", "")
     monkeypatch.setattr(build_exe, "_NODE_RESOLVED_FILENAME", "")
     monkeypatch.setattr(build_exe, "_MONTHLY_RESOLVED", {})
+    monkeypatch.setattr(build_exe, "_PIN_DECISION", {})
+    monkeypatch.delenv("DLR_RUNTIME_SHA256", raising=False)
 
 
 def _pin_layer_env(
@@ -1755,7 +1758,7 @@ def test_signed_source_without_pinned_fingerprint_is_never_adopted(
                     "sig_url": f"{_MANIFEST_URL}.asc",
                     "trust": build_exe.PIN_TRUST_SIGNED,
                     "kind": build_exe._PIN_KIND_RAW,
-                    "fingerprint": "",
+                    "fingerprints": "",
                 }
             }
         },
@@ -1777,7 +1780,7 @@ def test_signed_manifest_is_adopted_only_when_its_own_signature_verifies(
                 "sig_url": "https://nodejs.org/dist/{version}/SHASUMS256.txt.asc",
                 "trust": build_exe.PIN_TRUST_SIGNED,
                 "kind": build_exe._PIN_KIND_SHASUMS,
-                "fingerprint": _PRIMARY_FPR,
+                "fingerprints": _PRIMARY_FPR,
                 "asset": "ffmpeg.zip",
             }
         }
@@ -1826,9 +1829,9 @@ def test_node_online_source_is_adoptable_with_registered_fingerprint() -> None:
     # 发布路径（build-release.yml）以 --pin-source adopt 运行，node 槽的判据来自「GPG 验签通过的
     # 官方 SHASUMS」。本锁钉住真实表的三件事：① trust 仍是 signed——被改成 advisory 等于把
     # 「同源清单说什么就是什么」合法化；② sig_url 在——signed 档缺签名地址就无从验签；
-    # ③ 指纹已登记且形状合法——清空/改坏会让 adopt 静默退回静态表，上游发新 LTS 时发布链重新
-    # 变红且报错指向「回填内置表」这个发布路径已不再依赖的动作。指纹字面值刻意不锁进测试：
-    # 上游换签发钥匙时只改 _PIN_SOURCE_TABLE 一处（换钥 = 人工重核后换指纹，验签自然拦住旧钥）。
+    # ③ 指纹集合已登记且逐项形状合法——清空/改坏会让 adopt 静默退回静态表，上游发新版本时只能
+    # 按内置基线比对（漂移即 fail-closed），「无需人工改表」的能力随之失效。指纹字面值刻意不锁进测试：
+    # 上游增删签发钥匙时只改 _PIN_SOURCE_TABLE 一处（换钥 = 人工重核官方 README 后改集合）。
     entry = build_exe._online_pin_entry("node")
     assert entry.get("trust") == build_exe.PIN_TRUST_SIGNED
     assert entry.get("sig_url"), "signed 档缺 sig_url = 无从验签"
@@ -1836,6 +1839,204 @@ def test_node_online_source_is_adoptable_with_registered_fingerprint() -> None:
         "node 的 .asc 是 cleartext 签名；sig_kind 缺省按 detached 两文件式验签必 NODATA"
     )
     assert build_exe._pin_source_is_adoptable(entry), "node 指纹未登记或形状非法，adopt 档将静默退回静态表"
+    assert len(build_exe._pin_fingerprint_set(entry)) >= 2, (
+        "node 由多位 release manager 轮流签发，单钥集合会让 adopt 每逢换人就 ERRSIG 回退"
+    )
+    assert len(set(build_exe._pin_fingerprint_set(entry))) == len(build_exe._pin_fingerprint_set(entry)), (
+        "指纹集合存在重复项（重复登记会让「8 把钥匙」的读数虚高）"
+    )
+
+
+def test_signed_manifest_is_adopted_when_signed_by_any_pinned_key(
+    monkeypatch: pytest.MonkeyPatch, _clean_pin_layer: None
+) -> None:
+    # 集合语义的回归锁：清单由集合内**第二把**钥匙签出时也必须采纳（单钥实现下这条恒回退）。
+    # 上游 node 正是这个形态——v26.13.0 由 Richard Lau 签、v26.14.0 由 Antoine du Hamel 签。
+    secondary = "AB" * 20
+    table = {
+        "windows-x64": {
+            "ffmpeg": {
+                "url": "https://nodejs.org/dist/{version}/SHASUMS256.txt",
+                "sig_url": "https://nodejs.org/dist/{version}/SHASUMS256.txt.asc",
+                "trust": build_exe.PIN_TRUST_SIGNED,
+                "kind": build_exe._PIN_KIND_SHASUMS,
+                "fingerprints": f"{_PRIMARY_FPR} {secondary}",
+                "asset": "ffmpeg.zip",
+            }
+        }
+    }
+    _pin_layer_env(monkeypatch, mode=build_exe.PIN_SOURCE_ADOPT, table=table)
+    monkeypatch.setattr(build_exe, "_NODE_RESOLVED_VERSION", "v24.21.0")
+    _install_fake_urlopen(monkeypatch, f"{_ONLINE_HEX}  ffmpeg.zip".encode("ascii"))
+    calls = _install_fake_gpg(
+        monkeypatch,
+        keyring=_keyring_record(_PRIMARY_FPR, secondary, _SIGNING_SUBKEY_FPR),
+        verify_status=_good_gpg_status(),
+    )
+    assert build_exe._pinned_slots()["ffmpeg"] == _ONLINE_HEX
+    recv = next(call for call in calls if "--recv-keys" in call)
+    lowered = [item.lower() for item in recv]
+    assert _PRIMARY_FPR.lower() in lowered and secondary.lower() in lowered, f"取钥必须覆盖集合内全部指纹：{recv}"
+
+
+def test_signed_manifest_with_any_malformed_fingerprint_is_never_adopted(
+    monkeypatch: pytest.MonkeyPatch, _clean_pin_layer: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 集合里混进一个形状非法的 token 即整条判空：只取合法项会让「拼错一把钥匙」静默变成「少钉一把」，
+    # 与「填个像样字符串就放行」是同一族失效。
+    def explode(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("指纹集合形状非法时不得发起验签（取钥与 --verify 都不该跑）")
+
+    _pin_layer_env(
+        monkeypatch,
+        mode=build_exe.PIN_SOURCE_ADOPT,
+        table={
+            "windows-x64": {
+                "ffmpeg": {
+                    "url": _MANIFEST_URL,
+                    "sig_url": f"{_MANIFEST_URL}.asc",
+                    "trust": build_exe.PIN_TRUST_SIGNED,
+                    "kind": build_exe._PIN_KIND_RAW,
+                    "fingerprints": f"{_PRIMARY_FPR} not-a-fingerprint",
+                }
+            }
+        },
+    )
+    monkeypatch.setattr(build_exe, "_run_gpg", explode)
+    _install_fake_urlopen(monkeypatch, f"{_ONLINE_HEX}  ffmpeg.zip".encode("ascii"))
+    assert build_exe._pinned_slots()["ffmpeg"] == _BUILTIN_HEX
+    assert "未登记 40 位主钥指纹" in capsys.readouterr().out
+
+
+def test_adopt_overwrites_a_changed_upstream_hash_and_records_the_source(
+    monkeypatch: pytest.MonkeyPatch, _clean_pin_layer: None
+) -> None:
+    # 场景「官网哈希变化」（同版本被上游重发/重打包）：adopt 采用在线值，构建不再因内置表过期而失败，
+    # 且 _PIN_DECISION 记下「本次判据来自在线清单」——失败报文与校验行都据此定位。
+    _pin_layer_env(
+        monkeypatch, mode=build_exe.PIN_SOURCE_ADOPT, table=_advisory_table(ack=build_exe.ADVISORY_ADOPT_ACK)
+    )
+    _install_fake_urlopen(monkeypatch, f"{_ONLINE_HEX}  ffmpeg.zip".encode("ascii"))
+    assert build_exe._pinned_slots()["ffmpeg"] == _ONLINE_HEX
+    assert "在线清单" in build_exe._PIN_DECISION[("windows-x64", "ffmpeg")]
+
+
+def test_unchanged_online_hash_keeps_the_builtin_and_records_agreement(
+    monkeypatch: pytest.MonkeyPatch, _clean_pin_layer: None
+) -> None:
+    # 场景「版本未变化」：在线值与内置一致时不改写判据，仅记录两源一致（避免把「比对通过」误记成 adopt）。
+    _pin_layer_env(
+        monkeypatch, mode=build_exe.PIN_SOURCE_ADOPT, table=_advisory_table(ack=build_exe.ADVISORY_ADOPT_ACK)
+    )
+    _install_fake_urlopen(monkeypatch, f"{_BUILTIN_HEX}  ffmpeg.zip".encode("ascii"))
+    assert build_exe._pinned_slots()["ffmpeg"] == _BUILTIN_HEX
+    assert "一致" in build_exe._PIN_DECISION[("windows-x64", "ffmpeg")]
+
+
+def test_offline_fallback_records_the_builtin_source(monkeypatch: pytest.MonkeyPatch, _clean_pin_layer: None) -> None:
+    # 在线不可用时沿用内置值，并把「判据来源 = 内置表」落到 _PIN_DECISION：后续若哈希失配，
+    # FATAL 报文会直接指出这次不是在线值在判定（可诊断性的关键一环）。
+    _pin_layer_env(
+        monkeypatch, mode=build_exe.PIN_SOURCE_ADOPT, table=_advisory_table(ack=build_exe.ADVISORY_ADOPT_ACK)
+    )
+    _install_fake_urlopen(monkeypatch, OSError("network down"))
+    assert build_exe._pinned_slots()["ffmpeg"] == _BUILTIN_HEX
+    assert "未参与判定" in build_exe._PIN_DECISION[("windows-x64", "ffmpeg")]
+
+
+def test_injected_pin_wins_over_online_adoption(
+    monkeypatch: pytest.MonkeyPatch, _clean_pin_layer: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 复现构建的逃生门：DLR_RUNTIME_SHA256 显式注入的槽位是人工钉死的基线，在线值**不得覆盖**。
+    # 本用例让三值互不相同（内置 a*64 / 注入 c*64 / 在线 b*64），结果必须是注入值，且给出冲突告警。
+    injected = "c" * 64
+    monkeypatch.setenv("DLR_RUNTIME_SHA256", json.dumps({"ffmpeg": injected}))
+    _pin_layer_env(
+        monkeypatch, mode=build_exe.PIN_SOURCE_ADOPT, table=_advisory_table(ack=build_exe.ADVISORY_ADOPT_ACK)
+    )
+    _install_fake_urlopen(monkeypatch, f"{_ONLINE_HEX}  ffmpeg.zip".encode("ascii"))
+    assert build_exe._pinned_slots()["ffmpeg"] == injected
+    assert "人工注入" in build_exe._PIN_DECISION[("windows-x64", "ffmpeg")]
+    assert "不一致" in capsys.readouterr().out
+
+
+def test_node_adopts_a_new_version_hash_without_editing_the_table(
+    monkeypatch: pytest.MonkeyPatch, _clean_pin_layer: None
+) -> None:
+    # 场景「版本漂移」：node 解析到列表里没有的新版本（v26.15.0），在线 SHASUMS 给出该版本的新哈希，
+    # 验签通过后直接采用——无需改 _PINNED_RUNTIME_SHA256（表里只有旧版本的占位值 a*64）。
+    monkeypatch.setattr(build_exe, "runtime_slot_key", lambda: "windows-x64")
+    monkeypatch.setattr(build_exe, "require_pinned_hashes", lambda: True)
+    monkeypatch.setattr(build_exe, "_PIN_SOURCE_OVERRIDE", build_exe.PIN_SOURCE_ADOPT)
+    monkeypatch.setattr(build_exe, "_NODE_RESOLVED_VERSION", "v26.15.0")
+    monkeypatch.setattr(build_exe, "_NODE_RESOLVED_FILENAME", "node-v26.15.0-win-x64.zip")
+    monkeypatch.setattr(
+        build_exe, "_PINNED_RUNTIME_SHA256", {"windows-x64": {"ffmpeg": _BUILTIN_HEX, "node": _BUILTIN_HEX}}
+    )
+    _install_fake_urlopen(monkeypatch, f"{_ONLINE_HEX}  node-v26.15.0-win-x64.zip".encode("ascii"))
+    # 取真实表里登记的第一把发布钥匙做桩（不把指纹字面值复制进测试）：验签通过的前提是
+    # 签名者属于集合内已导入的钥匙，随便拿一把无关指纹会让 adopt 按设计回退。
+    registered_key = next(iter(build_exe._pin_fingerprint_set(build_exe._online_pin_entry("node"))))
+    _install_fake_gpg(
+        monkeypatch, keyring=_keyring_record(registered_key, _SIGNING_SUBKEY_FPR), verify_status=_good_gpg_status()
+    )
+    assert build_exe._pinned_slots()["node"] == _ONLINE_HEX
+    assert "在线清单" in build_exe._PIN_DECISION[("windows-x64", "node")]
+
+
+def test_hash_mismatch_error_names_the_criterion_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, _clean_pin_layer: None
+) -> None:
+    # 失败可诊断性：FATAL 报文必须带「本次判据来源」，否则「内置表过期」与「在线值被拒」两种根因
+    # 在日志里长得一样。
+    monkeypatch.setattr(build_exe, "runtime_slot_key", lambda: "windows-x64")
+    monkeypatch.setattr(build_exe, "require_pinned_hashes", lambda: True)
+    monkeypatch.setattr(build_exe, "_pinned_slots", lambda: {"ffmpeg": _BUILTIN_HEX})
+    monkeypatch.setattr(build_exe, "_PIN_DECISION", {("windows-x64", "ffmpeg"): "在线清单（adopt：signed 验签通过）"})
+    _install_fake_urlopen(monkeypatch, b"payload")
+    with pytest.raises(SystemExit) as caught:
+        build_exe._download_file("https://www.gyan.dev/ffmpeg/x.zip", tmp_path / "x.zip", "ffmpeg", slot="ffmpeg")
+    message = str(caught.value)
+    assert "判据来源：在线清单" in message
+    assert "_PINNED_RUNTIME_SHA256" in message, "失败报文必须给出回填/排查的落点"
+
+
+def test_cross_platform_ffmpeg_generation_difference_is_warned(
+    monkeypatch: pytest.MonkeyPatch, _clean_pin_layer: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # linux 跟随上游自动抬到 10.0，而 macOS 仍是内置的 9.1 直链：差异属预期代价，但必须显式告警，
+    # 否则「三平台同代次」的旧约束会被静默打破。
+    _pin_layer_env(
+        monkeypatch,
+        mode=build_exe.PIN_SOURCE_ADOPT,
+        key="linux-x64",
+        table=_monthly_entry("ffmpeg-n*-linux64-gpl-[0-9]*.tar.xz"),
+    )
+    monkeypatch.setattr(
+        build_exe,
+        "_FFMPEG_DOWNLOAD_URLS",
+        {"linux-x64": _LINUX_STATIC_URL, "macos-x64": "https://evermeet.ca/ffmpeg/ffmpeg-9.1.zip"},
+    )
+    digest = "9" * 64
+    asset = "ffmpeg-n10.0-2-gdeadbeef00-linux64-gpl-10.0.tar.xz"
+    _install_fake_urlopen(
+        monkeypatch,
+        _monthly_releases_payload(
+            {
+                "autobuild-2026-11-30-12-45": [
+                    {
+                        "name": asset,
+                        "digest": f"sha256:{digest}",
+                        "browser_download_url": f"https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/t/{asset}",
+                    }
+                ]
+            }
+        ),
+    )
+    assert build_exe._ffmpeg_source_url().endswith(asset)
+    out = capsys.readouterr().out
+    assert "代次 10.0" in out
+    assert "跨平台" in out and "差异" in out
 
 
 def test_clearsigned_manifest_value_comes_from_the_signed_document(
@@ -1852,7 +2053,7 @@ def test_clearsigned_manifest_value_comes_from_the_signed_document(
                 "sig_url": "https://nodejs.org/dist/{version}/SHASUMS256.txt.asc",
                 "trust": build_exe.PIN_TRUST_SIGNED,
                 "kind": build_exe._PIN_KIND_SHASUMS,
-                "fingerprint": _PRIMARY_FPR,
+                "fingerprints": _PRIMARY_FPR,
                 "asset": "ffmpeg.zip",
                 "sig_kind": build_exe._PIN_SIG_CLEARTEXT,
             }
@@ -2168,6 +2369,95 @@ def test_monthly_release_parser_refuses_ambiguous_asset_match() -> None:
     )
 
 
+def test_monthly_release_parser_follows_the_highest_stable_generation(capsys: pytest.CaptureFixture[str]) -> None:
+    # 上游同一月末标签里并存多条稳定代次（实测 2026-11-30：n8.1 与 n9.1 并存）时，按**最高代次**取：
+    # 这是「上游把 9.0 换成 9.1 不再需要人工改表」的核心。shared / 夜间构建即便能被宽 glob 命中，
+    # 也不得参与代次比较（shared 后缀与无版本后缀分别由 glob 与 _monthly_asset_version 排除）。
+    digest = "a" * 64
+    assets = [
+        "ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz",
+        "ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz",
+        "ffmpeg-n10.0-2-gdeadbeef00-linux64-gpl-10.0.tar.xz",
+        "ffmpeg-n10.0-2-gdeadbeef00-linux64-gpl-shared-10.0.tar.xz",
+        "ffmpeg-N-129410-g7deb6639f9-linux64-gpl.tar.xz",
+    ]
+    payload = _monthly_releases_payload(
+        {
+            "autobuild-2026-11-30-12-45": [
+                {
+                    "name": name,
+                    "digest": f"sha256:{digest}",
+                    "browser_download_url": f"https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/t/{name}",
+                }
+                for name in assets
+            ]
+        }
+    )
+    resolved = build_exe._parse_monthly_releases(
+        payload.decode("utf-8"), "ffmpeg-n*-linux64-gpl-[0-9]*.tar.xz", "ffmpeg"
+    )
+    assert resolved is not None
+    assert resolved["asset"] == "ffmpeg-n10.0-2-gdeadbeef00-linux64-gpl-10.0.tar.xz"
+    assert "代次 10.0" in capsys.readouterr().out, "未把选中代次打进日志，漂移时无法判断跟到了哪一版"
+
+
+def test_monthly_release_parser_rejects_unversioned_assets_matched_by_a_wide_glob(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # glob 放得太宽（把夜间构建也框进来）→ 不猜：没有 `-gpl-<代次>` 后缀就无法比较代次。
+    digest = "b" * 64
+    nightly = "ffmpeg-N-129410-g7deb6639f9-linux64-gpl.tar.xz"
+    payload = _monthly_releases_payload(
+        {
+            "autobuild-2026-11-30-12-45": [
+                {
+                    "name": nightly,
+                    "digest": f"sha256:{digest}",
+                    "browser_download_url": f"https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/t/{nightly}",
+                }
+            ]
+        }
+    )
+    assert build_exe._parse_monthly_releases(payload.decode("utf-8"), "ffmpeg-*-linux64-gpl*.tar.xz", "ffmpeg") is None
+    assert "glob 过宽" in capsys.readouterr().out
+
+
+def test_monthly_release_parser_rejects_duplicate_assets_in_the_same_generation(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # 同一代次出现两份（复建/多 commit）时「取最高」消解不了歧义：宁可回退，也不挑其中一个。
+    digest = "c" * 64
+    names = [
+        "ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz",
+        "ffmpeg-n9.1-8-g1122334455-linux64-gpl-9.1.tar.xz",
+    ]
+    payload = _monthly_releases_payload(
+        {
+            "autobuild-2026-11-30-12-45": [
+                {
+                    "name": name,
+                    "digest": f"sha256:{digest}",
+                    "browser_download_url": f"https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/t/{name}",
+                }
+                for name in names
+            ]
+        }
+    )
+    assert (
+        build_exe._parse_monthly_releases(payload.decode("utf-8"), "ffmpeg-n*-linux64-gpl-[0-9]*.tar.xz", "ffmpeg")
+        is None
+    )
+    assert "同一代次多份" in capsys.readouterr().out
+
+
+def test_release_monthly_globs_do_not_pin_a_generation() -> None:
+    # 代次不写死是「上游发新版本无需改表」的前提：glob 里出现 `-9.0/9.1` 这类具体代次即回退到人工闸口。
+    for key in ("linux-x64", "linux-arm64"):
+        glob = build_exe._PIN_SOURCE_TABLE[key]["ffmpeg"]["asset_glob"]
+        assert glob.endswith("-gpl-[0-9]*.tar.xz"), f"{key} 的 asset_glob 仍写死代次：{glob}"
+        assert "gpl-shared" not in glob
+
+
 @pytest.mark.parametrize(
     "digest_value",
     ["deadbeef", "", "0x" + "f" * 62],
@@ -2302,11 +2592,11 @@ def test_gpg_empty_sig_url_never_reaches_urlopen_and_never_crashes(
     artifact.write_bytes(b"payload")
     if release:
         with pytest.raises(SystemExit) as caught:
-            build_exe._verify_gpg_artifact(artifact, tmp_path / "a.sig", "", _PRIMARY_FPR, _M99_DESC)
+            build_exe._verify_gpg_artifact(artifact, tmp_path / "a.sig", "", (_PRIMARY_FPR,), _M99_DESC)
         assert "缺 sig_url" in str(caught.value)
     else:
         # 本地路径：留痕 + 返回 False（「验不过」不是「没抛异常」，返回值才是判据）
-        assert build_exe._verify_gpg_artifact(artifact, tmp_path / "a.sig", "", _PRIMARY_FPR, _M99_DESC) is False
+        assert build_exe._verify_gpg_artifact(artifact, tmp_path / "a.sig", "", (_PRIMARY_FPR,), _M99_DESC) is False
         assert "缺 sig_url" in capsys.readouterr().out
 
 
@@ -2325,11 +2615,13 @@ def test_gpg_malformed_sig_url_is_treated_as_unavailable_not_as_a_build_crash(
     artifact = tmp_path / "ffmpeg.zip"
     artifact.write_bytes(b"payload")
     _macos_release_env(monkeypatch, release=False)
-    assert build_exe._verify_gpg_artifact(artifact, tmp_path / "a.sig", "not-a-url", _PRIMARY_FPR, _M99_DESC) is False
+    assert (
+        build_exe._verify_gpg_artifact(artifact, tmp_path / "a.sig", "not-a-url", (_PRIMARY_FPR,), _M99_DESC) is False
+    )
     assert "ValueError" in capsys.readouterr().out, "本地路径必须留一条带异常类型的跳过日志，不能静默"
     _macos_release_env(monkeypatch, release=True)
     with pytest.raises(SystemExit):
-        build_exe._verify_gpg_artifact(artifact, tmp_path / "a.sig", "not-a-url", _PRIMARY_FPR, _M99_DESC)
+        build_exe._verify_gpg_artifact(artifact, tmp_path / "a.sig", "not-a-url", (_PRIMARY_FPR,), _M99_DESC)
 
 
 def test_adopt_layer_entry_missing_sig_url_does_not_abort_the_build(
@@ -2348,7 +2640,7 @@ def test_adopt_layer_entry_missing_sig_url_does_not_abort_the_build(
                     "url": _MANIFEST_URL,
                     "trust": build_exe.PIN_TRUST_SIGNED,
                     "kind": build_exe._PIN_KIND_RAW,
-                    "fingerprint": _PRIMARY_FPR,
+                    "fingerprints": _PRIMARY_FPR,
                 }
             }
         },
@@ -2496,6 +2788,56 @@ def test_ffmpeg_failure_path_purges_temp_archive_from_release_dir(
         build_exe._download_ffmpeg(tmp_path)
     assert not list(tmp_path.glob("_*temp.zip")), "失败路径把临时归档留在了发布目录里（M-99② 回归）"
     assert not list(tmp_path.glob("_*temp.*")), f"残留：{sorted(p.name for p in tmp_path.iterdir())}"
+
+
+def test_node_lts_selection_stays_within_declared_majors(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 上游把新主版本转 LTS 时（首条 lts 变成 28.x），构建必须留在 pyproject 声明的主版本内，
+    # 否则未经 CI 矩阵回归的运行时会被直接打进发布包。判据面用桩固定，不依赖 pyproject 当前值。
+    monkeypatch.setattr(build_exe, "read_supported_node_majors", lambda: (24, 26))
+    lts = [
+        {"version": "v28.0.0", "lts": "Next"},
+        {"version": "v27.2.0", "lts": "Previous"},
+        {"version": "v26.15.0", "lts": "Lithium"},
+        {"version": "v24.23.0", "lts": "Krypton"},
+    ]
+    assert build_exe._select_node_lts(lts) == "v26.15.0"
+
+
+def test_node_lts_selection_follows_new_patch_within_declared_major(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 版本漂移的常规形态：同主版本的补丁/次版本更新（26.14.0 → 26.15.0）无需人工改钉定表。
+    monkeypatch.setattr(build_exe, "read_supported_node_majors", lambda: (24, 26))
+    lts = [{"version": "v26.15.0", "lts": "Lithium"}, {"version": "v26.14.0", "lts": "Lithium"}]
+    assert build_exe._select_node_lts(lts) == "v26.15.0"
+
+
+def test_node_lts_selection_fails_closed_when_no_declared_major_is_lts(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 声明范围内一条 LTS 都没有（旧线 EOL / 新线尚未转 LTS）时不得静默跨主版本：终止并给出更新声明的动作。
+    monkeypatch.setattr(build_exe, "read_supported_node_majors", lambda: (24, 26))
+    lts = [{"version": "v30.1.0", "lts": "New"}, {"version": "v28.4.0", "lts": "Old"}]
+    with pytest.raises(SystemExit) as caught:
+        build_exe._select_node_lts(lts)
+    message = str(caught.value)
+    assert "不自动跨主版本升级" in message
+    assert "node_versions" in message, "失败报文必须点名要改的声明位置"
+
+
+def test_declared_node_majors_come_from_pyproject() -> None:
+    # 声明面本身也要被机检：解析不到主版本时 _select_node_lts 会退化成「不限制主版本」，
+    # 那等于把「不跨主版本」的约束静默关掉。
+    majors = build_exe.read_supported_node_majors()
+    assert majors, "未从 pyproject.toml 解析出 node_versions 主版本"
+    assert all(isinstance(major, int) and major > 0 for major in majors)
+    assert len(set(majors)) == len(majors), "主版本清单出现重复"
+
+
+def test_node_lts_selection_without_declaration_keeps_legacy_behaviour(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # pyproject 读不到（把 build_exe.py 单独拷走等场景）时不限制主版本，但必须留下告警。
+    monkeypatch.setattr(build_exe, "read_supported_node_majors", lambda: ())
+    lts = [{"version": "v28.0.0", "lts": "Next"}]
+    assert build_exe._select_node_lts(lts) == "v28.0.0"
+    assert "不限制主版本" in capsys.readouterr().out
 
 
 def test_nodejs_failure_path_purges_archive_and_extract_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

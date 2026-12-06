@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 运行时兼容范围回归锁：Python 3.14 / 3.15 × Node.js 24.22.2 / 26.13.0。
+# 运行时兼容范围回归锁：Python 3.14 / 3.15 × Node.js 24.22.2 / 26.14.0。
 #
 # 背景：扩展支持新版本时最容易漏的是「只改一处数字」——依赖清单仍有 3.14 下限、CI 矩阵却只剩新版本，
 # 或 Docker/CI 各写一份 Node 主版本、旧线悄悄掉出验证面。本锁把兼容范围收敛到 pyproject.toml 的
@@ -135,7 +135,7 @@ def _spec_allows(spec: str, version: str) -> bool:
 def test_pyproject_declares_both_python_and_node_versions() -> None:
     supported = _supported()
     assert supported["python_versions"] == ["3.14", "3.15"], "Python 兼容范围必须逐字同时含 3.14 / 3.15"
-    assert supported["node_versions"] == ["24.22.2", "26.13.0"], "Node.js 兼容范围必须逐字同时含两条 LTS 版本"
+    assert supported["node_versions"] == ["24.22.2", "26.14.0"], "Node.js 兼容范围必须逐字同时含两条 LTS 版本"
 
     project = cast("dict[str, Any]", _pyproject()["project"])
     spec = str(project["requires-python"])

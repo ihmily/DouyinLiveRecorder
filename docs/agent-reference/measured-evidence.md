@@ -146,7 +146,22 @@ Node 运行时以 24.19.0 实测为准（全部 JS 签名脚本 + migu.js 通过
 | 资产 digest 字段形态 | `assets[].digest` = `sha256:<64hex>` 带前缀；`browser_download_url` 为同标签直链——标签、资产名、digest、直链四者**同一次响应成套产出**，月末解析档据此把判据与下载对象绑在同一次解析 |
 | 资产体积基线（相对 2026-09-27 的月末标签读数） | 未复测体积（本轮只取 digest/直链元数据）；上一月末标签（08-31，n9.0.1）体积读数维持 2026-09-27 记录：linux64 126,600,656 B / linuxarm64 108,761,296 B |
 
-## 虎牙 FLV-first 冷启动采样
+**2026-12-06 复测**（起因：build-release 的 linux-arm64 报 `node-v26.14.0-linux-arm64.tar.gz SHA256 不匹配`，期望值仍是 v26.13.0 钉定；同轮 adopt 验签报 `ERRSIG … 9 0AD820B1A390B168D356`）：
+
+| 探针 | 读数 |
+| --- | --- |
+| `curl -sS https://nodejs.org/dist/index.json` | 首个 `lts` 项变为 **`v26.14.0`**（Lithium，2026-11-30），其后 `v26.13.1`（11-10）/ `v26.13.0`（10-28）→ node × 5 槽钉定漂移；`_download_nodejs` 取「首条 lts」，实际下载名从 `v26.13.0` 换成 `v26.14.0`。2026-12-06 二次复跑：`read_supported_node_majors()` = `(24, 26)`，`_select_node_lts` 在声明范围内选中同一 `v26.14.0`（自动跟进补丁/次版本、不跨主版本） |
+| `curl -sS https://nodejs.org/dist/v26.14.0/SHASUMS256.txt` 与同版本 `SHASUMS256.txt.asc` 的明文本体 | 两处对应五行逐条**完全相同**（仅取值一致性复核，**未验签**，与 2026-11-01 同口径）：`node-v26.14.0-win-x64.zip` `3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c` / `linux-x64.tar.gz` `a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c` / `linux-arm64.tar.gz` `206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7` / `darwin-x64.tar.gz` `beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8` / `darwin-arm64.tar.gz` `1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe` |
+| CI 日志报出的「实际」linux-arm64 哈希 | `206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7`，与官方清单逐位一致 → 失配纯属版本漂移，非完整性告警 |
+| v26.14.0 / v26.13.0 `SHASUMS256.txt.asc` 的签发者（本机无 gpg，改为纯 Python 解析 OpenPGP 签名包的 issuer-fingerprint 子包） | v26.14.0 → **`5BE8A3F6C8A5C01D106C0AD820B1A390B168D356`**（keys.openpgp.org 该指纹的 UID：Antoine du Hamel）；v26.13.0 → `C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C`（Richard Lau）→ 单钥钉定必然在换人签发时 ERRSIG 回退，这是本轮 adopt 未生效的根因 |
+| `api.github.com/repos/nodejs/node/contents/README.md`「Release keys」段 | **在位 8 把** Primary GPG keys for Node.js Releasers，与 `keys.openpgp.org/vks/v1/by-fingerprint/<fpr>` 逐项可查：Antoine du Hamel `5BE8A3F6…D356` / Juan José Arboleda `DD792F59…F2B7` / Marco Ippolito `CC68F5A3…0A215F` / Rafael Gonzaga `890C08DB…555EF4` / Richard Lau `C82FA3AE…17AB93C` / Ruy Adorno `108F52B4…2F80A` / Stewart X Addison `655F3B5C…36D2FD` / Ulises Gascón `A363A499…02F8B0` → `_PIN_SOURCE_TABLE` node 的 `fingerprints` 按此全量登记 |
+| `api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/autobuild-2026-11-30-12-45` | 月末标签下 9.0 资产**已消失**，只发 9.1：`ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz` = 64,532,092 B / `sha256:1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173`；`…-linuxarm64-gpl-9.1.tar.xz` = 54,513,760 B / `sha256:4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f`。旧 glob `-gpl-9.0` 命中 0 个 → adopt 静默回退内置 8 月直链（构建能过，版本落后且只有一行 warn） |
+| `_parse_monthly_releases`（真实列表响应 + 代次无关 glob `ffmpeg-n*-linux{64,arm64}-gpl-[0-9]*.tar.xz` 复跑，2026-12-06 二次） | 该标签下每架构命中 **2 个候选**（`n8.1.3-…-gpl-8.1` 与 `n9.1-7-…-gpl-9.1`，shared 变体与夜间构建均未入选），按最高稳定代次取 **9.1**；digest 与内置钉定逐位一致，回退直链 basename 落在 glob 内 → 上游换代次（9.1→9.2/10.0）无需改表 |
+| `curl -sSL https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256` + 页面 `release-version` | 页面滚动别名已到 **9.1**，`.sha256` = `b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd`（windows-x64 回退基线同批抬到 9.1） |
+| `https://evermeet.ca/ffmpeg/` 与两支 `.sig` 的签名包解析 | 页面列出 `ffmpeg-9.1.zip` / `ffprobe-9.1.zip` 及同名 `.sig`；两支 `.sig` 的 issuer fingerprint 均为 `70202E8ED17B372A6D04467B4E7BEC998E920EE1`（即已钉主钥 `20F6EA3E0CFD6B4C53447A73476C4B611A660874` 名下子钥 `4E7BEC998E920EE1`），与 9.0.2 同钥 → `_RUNTIME_GPG_SIGNATURES` 指纹无需改，只换 URL |
+| 本机 `gpg` 可用性 | `Get-Command gpg` → **不存在**；`_verify_gpg_artifact` 的 8 钥导入与真验签只能由 CI runner（已装 gnupg）复跑，交回用户 |
+
+
 
 
 依据：2026-08-28/29 三轮真机两房间复现——虎牙 HLS 三条 CDN 线路（hs/tx/al）冷启动探针假绿（探针 200/206、ffmpeg 打开即 403，返回码 3436169992），TX/AL 次轮探针也稳定 403；FLV 每轮稳定可用（最长连录 6 分钟）。

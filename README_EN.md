@@ -5,9 +5,9 @@ English&nbsp;&nbsp;|&nbsp;&nbsp;[简体中文](README.md)
 ## 💡 Introduction
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Python Version](https://img.shields.io/badge/python-v3.14%2B-blue?logo=python)](https://www.python.org/downloads/)
-[![Node.js Version](https://img.shields.io/badge/node.js-LTS_v24%2B-blue?logo=node.js)](https://nodejs.org/en/download)
-[![FFmpeg Version](https://img.shields.io/badge/ffmpeg-v9.0%2B-blue?logo=ffmpeg)](https://www.ffmpeg.org/download.html)
+[![Python Version](https://img.shields.io/badge/python-v3.14%2B%7Cv3.15%2B-blue?logo=python)](https://www.python.org/downloads/)
+[![Node.js Version](https://img.shields.io/badge/node.js-LTS_v24%2B%7CLTS_V26%2B-blue?logo=node.js)](https://nodejs.org/en/download)
+[![FFmpeg Version](https://img.shields.io/badge/ffmpeg-v9.1%2B-blue?logo=ffmpeg)](https://www.ffmpeg.org/download.html)
 [![Docker Version](https://img.shields.io/badge/docker-v20.10%2B-blue?logo=docker)](https://docs.docker.com/get-docker/)
 [![Supported Platforms](https://img.shields.io/badge/platforms-Windows%7CLinux%7CmacOS-blue)](https://github.com/y123ao6/DouyinLiveRecorder)
 [![GitHub issues](https://img.shields.io/github/issues/y123ao6/DouyinLiveRecorder)](https://github.com/y123ao6/DouyinLiveRecorder/issues)
@@ -764,7 +764,7 @@ ports:
 - FFmpeg (downloaded automatically from the official source on Windows at startup; on Linux the app tries
   `yum` → `apt` → the official month-end build, on macOS it uses Homebrew — the package-manager routes need
   root/administrator, so install manually when all of them fail)
-- Both Node.js 24 / 26 LTS lines are supported (verified on 24.22.2 / 26.13.0; downloaded and unpacked into the
+- Both Node.js 24 / 26 LTS lines are supported (declared range 24.22.2 / 26.14.0, covered by the CI dual-line matrix; downloaded and unpacked into the
   program directory automatically on Windows; on Linux the app uses `yum` (RHEL-family, requires EPEL) or `apt`,
   on macOS it uses Homebrew — the package-manager routes need root/administrator, so install manually when they fail)
 - Container images can also switch runtimes with `--build-arg PYTHON_VERSION=3.15` / `--build-arg NODE_MAJOR=26`;

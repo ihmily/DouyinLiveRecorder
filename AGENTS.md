@@ -26,7 +26,7 @@
 ## Python 版本
 
 - **最低要求 / 目标 / mypy 检查版本**: Python >= 3.14（`requires-python = ">=3.14"`）；同时兼容 3.15，兼容范围事实源是 `pyproject.toml [tool.douyin-live-recorder]`（回归锁 `tests/test_runtime_version_compat.py`）。
-- **兼容范围**：Python 3.14 / 3.15，Node.js 24.22.2 / 26.13.0。CI `test` job 按 py3.14/3.15 × node24/26 四组合跑全量 pytest，`integration-verify` 按 node24/26 双线验证 `check_nodejs_installed()`；Docker 用 `PYTHON_VERSION`（默认 3.14）/ `NODE_MAJOR`（默认 24）两个构建参数切换，两条 Node 线的 NodeSource 脚本都钉 SHA256、未登记主版本 fail-closed。
+- **兼容范围**：Python 3.14 / 3.15，Node.js 24.22.2 / 26.14.0。CI `test` job 按 py3.14/3.15 × node24/26 四组合跑全量 pytest，`integration-verify` 按 node24/26 双线验证 `check_nodejs_installed()`；Docker 用 `PYTHON_VERSION`（默认 3.14）/ `NODE_MAJOR`（默认 24）两个构建参数切换，两条 Node 线的 NodeSource 脚本都钉 SHA256、未登记主版本 fail-closed。
 - **最低线不抬**：mypy / basedpyright / pyrightconfig / ty 一律按 `3.14` 裁决（保住旧版类型语义面），3.15 由 CI `mypy --python-version 3.15` 追加复核；Ruff `target-version = "py314"`，按最低公共特性集排版。
 - **3.14 破坏性变更**: `asyncio.get_event_loop()` 不再隐式创建事件循环（口径见 dlr-dev-playbook `references/concurrency-model.md`）；`pkg_resources`、PEP 594 亡故电池模块已移除；新代码统一走 `ctypes.WinDLL`（对齐 web.py，而非 `ctypes.windll`）。
 - 语法/编译检查一律用项目 venv 的 Python （3.13 做 `compileall`/`py_compile` 会误报 PEP 758 语法，见 dlr-dev-playbook `references/known-pitfalls.md`）。
@@ -97,6 +97,7 @@
 - **安全下限**: `starlette>=1.3.1`、`urllib3>=2.8.0`、`h2>=4.4.1`、`brotli>=1.2.1`。优先抬下限而非 `--ignore-vuln` 白名单。
 - **Rust 扩展（PyO3）**: 构建后端为 maturin（`[build-system]` `requires = ["maturin>=1.9,<2"]`；原 setuptools>=84.1.0 下限是 GHSA-xmj3-9gf7-h52w 解析面加固，切 backend 后历史注见 pyproject）。工具链钉定 `rust/rust-toolchain.toml`（1.100.1）；扩展模块 `src._dlr_core`（abi3-py314 单产物覆盖 3.14/3.15），Python 侧 `_dlr_core_mod` 缺失时降级纯 Python、调用点零改动；差分锁 `tests/test_differential_rust_core.py`（CI `rust-ext` job 强制编译扩展后跑差分，防全 skip 假绿）；行为契约规格见 `docs/rust-acceleration/spec-phase1-url-matching.md`。deps-audit 只派生自 requirements.txt，不覆盖该节。
 - **依赖缺失排查**: venv 缺包表现为测试收集期 `ModuleNotFoundError`，先核对 `pip list` 与 `requirements.txt` 差异再怀疑代码。
+- **运行时二进制钉定（自动跟进上游，2026-12-06 用户批准）**: 发布路径 `--pin-source adopt` 下，node 取 GPG 验签通过的官方 SHASUMS，ffmpeg 取当日官方清单（windows 滚动别名；linux 月末标签按「最高稳定代次」自动解析），**上游版本/哈希漂移无需人工改 `_PINNED_RUNTIME_SHA256`**。约束仍在：node 只选 `pyproject.toml` 声明主版本内的 LTS（跨主版本须人工更新声明与 CI 矩阵）；在线值仍须验签或逐槽 `ADVISORY_ADOPT_ACK`；静态表退为**离线回退基线**，必须保持 URL+哈希整对自洽。判据来源写入校验行与失败报文（`_PIN_DECISION`）。人工介入仅剩：换签发钥匙、node 跨主版本、上游不再提供某代次。需要逐字节复现时用 `DLR_RUNTIME_SHA256` 注入目标槽位——注入值优先于在线值，冲突只告警不覆盖。
 
 ## 测试
 

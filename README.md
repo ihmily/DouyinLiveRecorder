@@ -5,9 +5,9 @@
 ## 💡 简介
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Python Version](https://img.shields.io/badge/python-v3.14%2B-blue?logo=python)](https://www.python.org/downloads/)
-[![Node.js Version](https://img.shields.io/badge/node.js-LTS_v24%2B-blue?logo=node.js)](https://nodejs.org/en/download)
-[![FFmpeg Version](https://img.shields.io/badge/ffmpeg-v9.0%2B-blue?logo=ffmpeg)](https://www.ffmpeg.org/download.html)
+[![Python Version](https://img.shields.io/badge/python-v3.14%2B%7Cv3.15%2B-blue?logo=python)](https://www.python.org/downloads/)
+[![Node.js Version](https://img.shields.io/badge/node.js-LTS_v24%2B%7CLTS_V26%2B-blue?logo=node.js)](https://nodejs.org/en/download)
+[![FFmpeg Version](https://img.shields.io/badge/ffmpeg-v9.1%2B-blue?logo=ffmpeg)](https://www.ffmpeg.org/download.html)
 [![Docker Version](https://img.shields.io/badge/docker-v20.10%2B-blue?logo=docker)](https://docs.docker.com/get-docker/)
 [![Supported Platforms](https://img.shields.io/badge/platforms-Windows%7CLinux%7CmacOS-blue)](https://github.com/y123ao6/DouyinLiveRecorder)
 [![GitHub issues](https://img.shields.io/github/issues/y123ao6/DouyinLiveRecorder)](https://github.com/y123ao6/DouyinLiveRecorder/issues)
@@ -746,7 +746,7 @@ ports:
 - Python >= 3.14（已实测兼容 3.15；CI 按 3.14 / 3.15 双版本跑全量测试，兼容范围事实源见 `pyproject.toml [tool.douyin-live-recorder]`）
 - FFmpeg (Windows 版启动时自动从官方源下载；Linux 依次为 `yum` → `apt` → 官方月末构建直下、macOS 走 Homebrew，
   包管理器路线需 root/管理员，三条都失败时手动安装)
-- Node.js 24 / 26 两条 LTS 均受支持（已实测 24.22.2 / 26.13.0；Windows 下自动下载并解压到程序目录，Linux 按发行版走
+- Node.js 24 / 26 两条 LTS 均受支持（兼容声明 24.22.2 / 26.14.0，CI 双线覆盖；Windows 下自动下载并解压到程序目录，Linux 按发行版走
   `yum`（RHEL 系，需 EPEL）或 `apt`、macOS 走 Homebrew，包管理器路线需 root/管理员，失败时手动安装）
 - 容器镜像另可用 `--build-arg PYTHON_VERSION=3.15` / `--build-arg NODE_MAJOR=26` 切换运行时；两项默认值仍为 3.14 / 24
 
