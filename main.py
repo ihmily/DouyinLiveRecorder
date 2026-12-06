@@ -28,6 +28,7 @@ from typing import Any
 import configparser
 import httpx
 from src import spider, stream
+from src.segment_callback import SegmentCallbacks
 from src.proxy import ProxyDetector
 from src.utils import logger
 from src import utils
@@ -420,9 +421,19 @@ def direct_download_stream(source_url: str, save_path: str, record_name: str, li
 def check_subprocess(record_name: str, record_url: str, ffmpeg_command: list, save_type: str,
                      script_command: str | None = None) -> bool:
     save_file_path = ffmpeg_command[-1]
-    process = subprocess.Popen(
-        ffmpeg_command, stdin=subprocess.PIPE, stderr=subprocess.STDOUT, startupinfo=get_startup_info(os_type)
-    )
+    segment_callbacks = None
+    if split_video_by_time and segment_script and '-f' in ffmpeg_command:
+        if any(ffmpeg_command[i:i + 2] == ['-f', 'segment'] for i in range(len(ffmpeg_command) - 1)):
+            segment_callbacks = SegmentCallbacks(save_file_path, segment_script, record_name, save_type)
+            ffmpeg_command = ffmpeg_command[:-1] + segment_callbacks.ffmpeg_options() + ffmpeg_command[-1:]
+    try:
+        process = subprocess.Popen(
+            ffmpeg_command, stdin=subprocess.PIPE, stderr=subprocess.STDOUT, startupinfo=get_startup_info(os_type)
+        )
+    except Exception:
+        if segment_callbacks:
+            segment_callbacks.close()
+        raise
 
     subs_file_path = save_file_path.rsplit('.', maxsplit=1)[0]
     subs_thread_name = f'subs_{Path(subs_file_path).name}'
@@ -434,6 +445,8 @@ def check_subprocess(record_name: str, record_url: str, ffmpeg_command: list, sa
         create_var[subs_thread_name].start()
 
     while process.poll() is None:
+        if segment_callbacks:
+            segment_callbacks.poll()
         if record_url in url_comments or exit_recording:
             color_obj.print_colored(f"[{record_name}]录制时已被注释,本条线程将会退出", color_obj.YELLOW)
             clear_record_info(record_name, record_url)
@@ -445,9 +458,13 @@ def check_subprocess(record_name: str, record_url: str, ffmpeg_command: list, sa
             else:
                 process.send_signal(signal.SIGINT)
             process.wait()
+            if segment_callbacks:
+                segment_callbacks.close()
             return True
         time.sleep(1)
 
+    if segment_callbacks:
+        segment_callbacks.close()
     return_code = process.returncode
     stop_time = time.strftime('%Y-%m-%d %H:%M:%S')
     if return_code == 0:
@@ -1826,6 +1843,8 @@ while True:
     create_time_file = options.get(read_config_value(config, '录制设置', '生成时间字幕文件', "否"), False)
     is_run_script = options.get(read_config_value(config, '录制设置', '是否录制完成后执行自定义脚本', "否"), False)
     custom_script = read_config_value(config, '录制设置', '自定义脚本执行命令', "") if is_run_script else None
+    is_run_segment_script = options.get(read_config_value(config, '录制设置', '是否分段完成后执行自定义脚本', '否'), False)
+    segment_script = read_config_value(config, '录制设置', '分段完成后脚本执行命令', '') if is_run_segment_script else None
     enable_proxy_platform = read_config_value(
         config, '录制设置', '使用代理录制的平台(逗号分隔)',
         'tiktok, soop, pandalive, winktv, flextv, popkontv, twitch, liveme, showroom, chzzk, shopee, shp, youtu, faceit'

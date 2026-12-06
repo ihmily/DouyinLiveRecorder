@@ -1,5 +1,18 @@
 ![video_spider](https://socialify.git.ci/ihmily/DouyinLiveRecorder/image?font=Inter&forks=1&language=1&owner=1&pattern=Circuit%20Board&stargazers=1&theme=Light)
 
+## 分段完成后执行脚本
+
+开启分段录制后，可在 `config/config.ini` 的 `[录制设置]` 中设置：
+
+```ini
+是否分段完成后执行自定义脚本 = 是
+分段完成后脚本执行命令 = python3 /path/to/handler.py
+```
+
+FFmpeg 关闭每个分段文件后，录制器在后台按顺序执行命令，并追加参数 `--record_name`（录制名称）、`--save_file_path`（分段文件的绝对路径）、`--save_type`（录制格式）。命令按参数拆分执行，不经 shell，不支持管道、重定向或环境变量展开。默认关闭；原有的整场录制结束脚本设置独立生效。
+
+回调通知的是录制完成的原始分段，不保证后续 MP4 转换已完成。回调失败会记录错误，但不会自动重试；程序意外退出时，尚未处理的通知可能丢失。只有使用 FFmpeg segment 分段输出的录制方式会触发此功能。
+
 ## 💡简介
 [![Python Version](https://img.shields.io/badge/python-3.11.6-blue.svg)](https://www.python.org/downloads/release/python-3116/)
 [![Supported Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-blue.svg)](https://github.com/ihmily/DouyinLiveRecorder)
