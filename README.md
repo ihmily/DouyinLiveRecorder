@@ -23,7 +23,7 @@
 
 | 功能 | 说明 |
 | --- | --- |
-| 🎯 **多平台支持** | 支持抖音、TikTok、YouTube、快手、虎牙、斗鱼、B站等 **51 个平台**（持续添加中） |
+| 🎯 **多平台支持** | 支持抖音、TikTok、YouTube、快手、虎牙、斗鱼、B站等平台（持续添加中） |
 | 🔄 **循环值守** | 自动检测直播状态，开播自动录制，断播自动停止 |
 | 🎬 **多种格式** | 支持 TS、MKV、FLV、MP4、MP3、M4A 等格式输出 |
 | 🖥️ **三模式运行** | 命令行模式、GUI 图形界面模式、Web 管理面板模式 |
@@ -33,7 +33,7 @@
 | 🏷️ **主播名自动更新** | 主播改名后自动同步 `URL_config.ini` 并重命名录制目录与文件 |
 | 📱 **消息推送** | 支持钉钉、微信、邮箱、TG、Bark、NTFY、PushPlus 等推送 |
 | 🐳 **Docker 支持** | 支持 Docker 容器化部署，开箱即用 |
-| 🌐 **国际化** | 内置简体中文 / English (US) / English (UK) / 繁體中文 四语，GUI 与 Web 面板**免重启热切换** |
+| 🌐 **国际化** | 内置简体中文 / English (US) / English (UK) / 繁體中文 四语，GUI 与 Web 面板免重启热切换 |
 | ⚙️ **灵活配置** | 支持按直播间自定义画质、格式、分段录制等，配置改动热加载 |
 | 🔐 **Web 安全** | Token 认证、登录爆破限流、路径穿越防护、敏感配置脱敏、未认证写保护 |
 
@@ -163,7 +163,6 @@ DouyinLiveRecorder/
 │   └── javascript/             # 5 个签名脚本
 ├── web/                        # index.html · app.js · motion.js · style.css
 ├── i18n/                       # zh_CN po/mo（913 键 + 头部 = 914 条）· en_US.json · en_GB.json · zh_TW.yaml
-├── typings/                    # 第三方类型存根
 ├── downloads/ · logs/ · backup_config/  # 运行时产物（git 忽略）
 ├── scripts/                    # run_gates · check_* · compile_po · sync_metadata · smoke_test · sync_version
 ├── tests/                      # pytest 用例 + frontend/*.mjs

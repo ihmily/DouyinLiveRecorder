@@ -171,7 +171,6 @@ DouyinLiveRecorder/
 │   └── javascript/             # 5 signing scripts
 ├── web/                        # index.html · app.js · motion.js · style.css
 ├── i18n/                       # zh_CN po/mo (913 keys + header = 914 entries) · en_US.json · en_GB.json · zh_TW.yaml
-├── typings/                    # third-party type stubs
 ├── downloads/ · logs/ · backup_config/  # runtime output (git-ignored)
 ├── scripts/                    # run_gates · check_* · compile_po · sync_metadata · smoke_test · sync_version
 ├── tests/                      # pytest cases + frontend/*.mjs
