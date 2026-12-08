@@ -25,11 +25,12 @@ English&nbsp;&nbsp;|&nbsp;&nbsp;[**简体中文**](CODE_WIKI.md)
 - [Change Overview by Module (2026-10-17)](#change-overview-by-module-2026-10-17)
 - [Change Overview by Module (2026-10-29)](#change-overview-by-module-2026-10-29)
 - [Change Overview by Module (2026-12-01)](#change-overview-by-module-2026-12-01)
+- [Change Overview by Module (2026-12-06)](#change-overview-by-module-2026-12-06)
 - [Changelog](#changelog)
 
 ## Document Statistics and Index
 
-> This section is a document map, not a source of truth. Counts are recomputed with the command below (measured 2026-10-31: **220** Markdown files, excluding `.git/`, `.venv/`, `node_modules/`, `__pycache__/`, `.mypy_cache/`, `.pytest_cache/`).
+> This section is a document map, not a source of truth. Counts are recomputed with the command below (measured 2026-12-08: **235** Markdown files, excluding `.git/`, `.venv/`, `node_modules/`, `__pycache__/`, `.mypy_cache/`, `.pytest_cache/`).
 > `python -c "import pathlib; sk={'.git','.venv','node_modules','__pycache__','.mypy_cache','.pytest_cache'}; p=[x for x in pathlib.Path('.').rglob('*.md') if not (set(x.parts) & sk)]; print(len(p))"`
 
 ### Statistics Overview
@@ -114,7 +115,7 @@ Recording quality is expressed by codes; the corresponding Chinese names and des
 | SD | 标清 (SD) | Standard Definition |
 | LD | 流畅 (Smooth) | Low Definition, lowest quality |
 
-Platforms that support actual quality feedback and downgrade alerting: Douyin, TikTok, Kuaishou, Huya, Douyu, Bilibili, NetEase CC. When the quality actually delivered by the platform is lower than the configured quality, an alert is automatically raised and flagged.
+See "Features" for the platforms with feedback/downgrade alerting; when the quality actually delivered by the platform is lower than the configured quality, an alert is automatically raised and flagged.
 
 ### Tech Stack
 
@@ -300,11 +301,7 @@ Modules deeply coupled to main's globals uniformly use a runtime `import main` t
 
 **Responsibility**: Responsible for fetching live room data from each major streaming platform.
 
-**Supported platforms**:
-
-Domestic: Douyin, Kuaishou, Huya, Douyu, YY, Bilibili, Xiaohongshu, bigo, blued, NetEase CC, Qiandu Rebo, Maoer FM, Look Live, TwitCasting, Baidu, Weibo, Kugou, Huajiao, Liuxing, Acfun, Changliao, Inke, Yinbo, Zhihu, Haixiu, VV Planet, 17Live, Lang Live, Piaopiao, 6Rooms, Lehai, Huamao, Taobao, JD, Migu, Lianjie, Laixiu
-
-Overseas: TikTok, SOOP (formerly AfreecaTV), PandaTV, WinkTV, TTingLive (formerly Flextv), PopkonTV, TwitchTV, LiveMe, ShowRoom, CHZZK, Shopee, YouTube, Faceit, Picarto
+**Supported platforms**: Same as "Project Overview → Supported Platforms" (51 total: 37 domestic / 14 overseas); not repeated here. Each platform's data-fetching function lives in this module, and stream-parsing in `src/stream.py`.
 
 **Key functions**:
 
@@ -498,11 +495,11 @@ NETEASE_QUALITY_MAP = {"blueray": "OD", "ultra": "UHD", "high": "HD", "standard"
 
 | File | Description | Entries |
 | --- | --- | --- |
-| `i18n/zh_CN/LC_MESSAGES/zh_CN.po` | Simplified Chinese translation source (gettext, editable) | 496 |
-| `i18n/zh_CN/LC_MESSAGES/zh_CN.mo` | Compiled binary translation (the only file gettext reads at runtime, distributed with repo/image) | 496 |
-| `i18n/en_US.json` | US English catalog (JSON format, English source identical + Chinese source translated to English) | 496 |
-| `i18n/en_GB.json` | UK English catalog (JSON format, British spelling: minimise/unrecognised, etc.) | 496 |
-| `i18n/zh_TW.yaml` | Traditional Chinese catalog (YAML format, simplified→traditional character conversion + Taiwan usage adaptation) | 496 |
+| `i18n/zh_CN/LC_MESSAGES/zh_CN.po` | Simplified Chinese translation source (gettext, editable) | 913 |
+| `i18n/zh_CN/LC_MESSAGES/zh_CN.mo` | Compiled binary translation (the only file gettext reads at runtime, distributed with repo/image) | 913 |
+| `i18n/en_US.json` | US English catalog (JSON format, English source identical + Chinese source translated to English) | 913 |
+| `i18n/en_GB.json` | UK English catalog (JSON format, British spelling: minimise/unrecognised, etc.) | 913 |
+| `i18n/zh_TW.yaml` | Traditional Chinese catalog (YAML format, simplified→traditional character conversion + Taiwan usage adaptation) | 913 |
 
 **Maintenance workflow**: After modifying `.po` you must run `python scripts/compile_po.py` to recompile and commit the `.mo` together, otherwise translation changes will not take effect; `python scripts/compile_po.py --check` (CI `static` job) blocks when the two are out of sync — internally `write_mo()` is **pure in-memory output with no disk write**, so `--check` has zero side effects and genuinely compares against the committed `.mo` on disk; only non-check mode writes the file. The CI path filter (paths-filter) treats `i18n/**` as a trigger condition: translation-only changes also run this gate. **The key sets of all four language catalogs must be consistent** (enforced by `tests/test_i18n.py::test_catalogs_share_same_keyset`) — when adding a new msgid you must update all four catalogs. To extract and compare pending-translation strings, run `python scripts/extract_i18n_strings.py` (AST-scans runtime code for print constant strings + logger f-string template drafts and compares against the four catalogs; f-string template normalization conventions: format/conversion specifiers dropped, double quotes inside expressions converted to single quotes; pure-placeholder templates (e.g. `{color}{text}`) and the gettext header empty msgid are filtered out, producing no noise).
 
@@ -741,7 +738,7 @@ NETEASE_QUALITY_MAP = {"blueray": "OD", "ultra": "UHD", "high": "HD", "standard"
 | Max simultaneous recordings (0=unlimited) | 0=unlimited (also serves as concurrency mode switch: 0=adaptive speed, non-zero=fixed concurrency) | 0 |
 | Network thread count | In adaptive mode, one of the capacity lower bounds; in fixed mode, the fixed concurrency limit value | 3 |
 
-**Tests**: `tests/test_scheduler.py` has 16 test cases covering semaphore resizing, circuit breaker state machine (including probe-lease timeout self-healing), adaptive capacity scaling/lower bound, fixed concurrency mode, per-key isolation, recording concurrency soft limit, etc.
+**Tests**: `tests/test_scheduler.py` covering semaphore resizing, circuit breaker state machine (including probe-lease timeout self-healing), adaptive capacity scaling/lower bound, fixed concurrency mode, per-key isolation, recording concurrency soft limit, etc.
 
 ## Key Classes and Functions
 
@@ -1147,7 +1144,7 @@ PyInstaller `onedir` mode + `contents_directory='_internal'`, dynamically genera
 | --- | --- | --- |
 | `DouyinLiveRecorder(.exe)` | `main.py` | Console (CLI recording core) |
 | `DouyinLiveRecorder-GUI(.exe)` | `gui.py` | No console window (GUI) |
-| `DouyinLiveRecorder-Web(.exe)` | `web.py` | Console (Web management panel, listens on `0.0.0.0:8000`) |
+| `DouyinLiveRecorder-Web(.exe)` | `web.py` | Console (Web management panel, defaults to `127.0.0.1:8000`; set `web_host = 0.0.0.0` in `config.ini` for Docker/LAN) |
 
 The three entries share one `COLLECT`; after dependency de-duplication the size is about 1/3 of independent packaging.
 
@@ -1166,7 +1163,7 @@ python build_exe.py --dual       # emit both zips: lite (no runtime) and full (f
 - `datas`: `src/javascript` (JS signing scripts), `i18n` (translations), `web` (frontend static assets) and `assets/app.ico`, all located via `__file__`, automatically collected into `_internal/` by PyInstaller.
 - `config/` does not go into `_internal`; it is copied beside the exe by `copy_external_binaries()` (see the directory convention).
 - `hiddenimports`: `i18n`, `src.async_http` (dynamically imported by main.py via `__import__`), `h2` (httpx[http2] lazy load); `a_web` additionally `collect_submodules('uvicorn')` (protocol modules imported by string).
-- `excludes`: CLI excludes GUI/Web libraries (tkinter/customtkinter/pystray/PIL/fastapi/uvicorn/starlette); GUI excludes Web libraries; Web excludes GUI libraries (tkinter/customtkinter/pystray; **since 2026-10-20 `PySide6` is no longer excluded** — the Web tray moved to QSystemTrayIcon); all three entries additionally exclude `brotlicffi` (fixes the post-packaging error of the `brotlicffi` module missing the `error` attribute; httpx auto-falls back when no brotli is present).
+- `excludes`: CLI excludes GUI/Web libraries (tkinter/customtkinter/pystray/PIL/PySide6/fastapi/uvicorn/starlette); GUI excludes Web libraries; Web excludes GUI libraries (tkinter/customtkinter/pystray; **since 2026-10-20 `PySide6` is no longer excluded** — the Web tray moved to QSystemTrayIcon); all three entries additionally exclude `brotlicffi` (fixes the post-packaging error of the `brotlicffi` module missing the `error` attribute; httpx auto-falls back when no brotli is present).
 
 **Version number**: Parsed from the `version` field of `pyproject.toml` (single source of truth), used for zip naming; falls back to `0.0.0` on parse failure. `main.py` also reads the version dynamically from `pyproject.toml` at runtime (prefers `importlib.metadata`, falls back to parsing the file directly).
 

@@ -75,7 +75,7 @@ dependencies = [
     "PySide6>=6.12.0",
     # starlette 下限 >=1.3.1：兼顾 CVE-2026-48710（受影响 <=1.0.0）与 PYSEC-2026-2280/2281
     # （修复于 1.1.0）、PYSEC-2026-248/249（修复于 1.3.0/1.3.1）——旧下限 0.49.1、乃至补-05 抬的
-    # 1.0.1 都仍放行受影响段。现装 1.8.0；审计口径见 ci.yml deps-audit「下限复核」。
+    # 1.0.1 都仍放行受影响段。现装 1.10.0；审计口径见 ci.yml deps-audit「下限复核」。
     "starlette>=1.3.1",
     "uvicorn[standard]>=0.51.0",
     # [2026-10-20] python-multipart>=0.0.32 摘除（与 requirements.txt 同批，两侧包名集合必须相等）：
@@ -255,10 +255,10 @@ filterwarnings = [
     # fastapi/pydantic 后该归因已被证伪，告警一直由 starlette 自己发出。
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
     # 第三方弃用提示（anyio 4.x 的 `abc.BlockingPortal` 别名迁移到 `from_thread`）。
-    # 现装组合下已不触发：starlette 1.8.0 的 testclient 三处引用一律走 `anyio.from_thread.BlockingPortal`
+    # 现装组合下已不触发：starlette 1.10.0 的 testclient 三处引用一律走 `anyio.from_thread.BlockingPortal`
     # （非别名路径），且带 `-W always::DeprecationWarning`（命令行 -W 覆盖本节 ini 过滤）跑
     # tests/test_web_api.py + test_web_api_routes.py 后 warnings summary 为空。
-    # 保留理由是对声明下限 starlette>=1.3.1 整段的防御——本 venv 只有 1.8.0，未验证 1.3.x 的
+    # 保留理由是对声明下限 starlette>=1.3.1 整段的防御——本 venv 只有 1.10.0，未验证 1.3.x 的
     # testclient 是否仍走别名路径，故不在此删；确认整段都不触发时可移除本条。
     "ignore:The anyio\\.abc\\.BlockingPortal alias is deprecated",
 ]

@@ -25,11 +25,12 @@
 - [改动总览（按模块分类，2026-10-17）](#改动总览按模块分类2026-10-17)
 - [改动总览（按模块分类，2026-10-29）](#改动总览按模块分类2026-10-29)
 - [改动总览（按模块分类，2026-12-01）](#改动总览按模块分类2026-12-01)
+- [改动总览（按模块分类，2026-12-06）](#改动总览按模块分类2026-12-06)
 - [更新日志](#更新日志)
 
 ## 文档统计与索引
 
-> 本节是文档地图，不是事实源。计数按下方命令实时复算（2026-10-31 实测 **220** 个 Markdown 文件；已排除 `.git/`、`.venv/`、`node_modules/`、`__pycache__/`、`.mypy_cache/`、`.pytest_cache/`）。
+> 本节是文档地图，不是事实源。计数按下方命令实时复算（2026-12-08 实测 **235** 个 Markdown 文件；已排除 `.git/`、`.venv/`、`node_modules/`、`__pycache__/`、`.mypy_cache/`、`.pytest_cache/`）。
 > `python -c "import pathlib; sk={'.git','.venv','node_modules','__pycache__','.mypy_cache','.pytest_cache'}; p=[x for x in pathlib.Path('.').rglob('*.md') if not (set(x.parts) & sk)]; print(len(p))"`
 
 ### 统计概览
@@ -114,7 +115,7 @@
 | SD | 标清 | Standard Definition |
 | LD | 流畅 | Low Definition，最低画质 |
 
-支持实际画质回采与降级告警的平台：抖音、TikTok、快手、虎牙、斗鱼、B站、网易CC。当平台实际下发画质低于设置画质时，自动告警并标记。
+支持回采与降级告警的平台见「功能特性」；当平台实际下发画质低于设置画质时，自动告警并标记。
 
 ### 技术栈
 
@@ -392,11 +393,7 @@ recording_time_list: dict   # 录制时间与画质记录 {name: [start_time, qu
 
 **职责**: 负责从各大直播平台获取直播间数据
 
-**支持平台**:
-
-国内：抖音、快手、虎牙、斗鱼、YY、B站、小红书、bigo、blued、网易CC、千度热播、猫耳FM、Look直播、TwitCasting、百度、微博、酷狗、花椒、流星、Acfun、畅聊、映客、音播、知乎、嗨秀、VV星球、17Live、浪Live、飘飘、六间房、乐嗨、花猫、淘宝、京东、咪咕、连接、来秀
-
-海外：TikTok、SOOP(原AfreecaTV)、PandaTV、WinkTV、TTingLive(原Flextv)、PopkonTV、TwitchTV、LiveMe、ShowRoom、CHZZK、Shopee、YouTube、Faceit、Picarto
+**支持平台**：与「项目概述 → 已支持平台」一致，共 **51** 个（国内 37 / 海外 14），此处不再重复罗列；各平台的数据获取函数在本模块，流地址解析位于 `src/stream.py`。
 
 **关键函数**:
 
@@ -590,11 +587,11 @@ NETEASE_QUALITY_MAP = {"blueray": "OD", "ultra": "UHD", "high": "HD", "standard"
 
 | 文件 | 说明 | 条目数 |
 | --- | --- | --- |
-| `i18n/zh_CN/LC_MESSAGES/zh_CN.po` | 简体中文翻译源文件（gettext，可编辑） | 496 |
-| `i18n/zh_CN/LC_MESSAGES/zh_CN.mo` | 编译后的二进制翻译文件（gettext 运行时唯一读取，随仓库/镜像分发） | 496 |
-| `i18n/en_US.json` | 英语（美国）目录（JSON 格式，英文源恒等 + 中文源译英） | 496 |
-| `i18n/en_GB.json` | 英语（英国）目录（JSON 格式，英式拼写：minimise/unrecognised 等） | 496 |
-| `i18n/zh_TW.yaml` | 繁体中文目录（YAML 格式，简→繁字符转换 + 台湾用语适配） | 496 |
+| `i18n/zh_CN/LC_MESSAGES/zh_CN.po` | 简体中文翻译源文件（gettext，可编辑） | 913 |
+| `i18n/zh_CN/LC_MESSAGES/zh_CN.mo` | 编译后的二进制翻译文件（gettext 运行时唯一读取，随仓库/镜像分发） | 913 |
+| `i18n/en_US.json` | 英语（美国）目录（JSON 格式，英文源恒等 + 中文源译英） | 913 |
+| `i18n/en_GB.json` | 英语（英国）目录（JSON 格式，英式拼写：minimise/unrecognised 等） | 913 |
+| `i18n/zh_TW.yaml` | 繁体中文目录（YAML 格式，简→繁字符转换 + 台湾用语适配） | 913 |
 
 **维护流程**: 修改 `.po` 后必须执行 `python scripts/compile_po.py` 重新编译并一并提交 `.mo`，否则翻译改动不会生效；`python scripts/compile_po.py --check`（CI `static` job）在两者不同步时拦截——其内部 `write_mo()` 为**纯内存产出不落盘**，`--check` 模式零副作用、真实比对磁盘上已提交的 `.mo`，仅非 check 模式才写盘。CI 路径过滤器（paths-filter）将 `i18n/**` 视为触发条件：纯翻译变更同样会运行该门禁。**四种语言的目录键集合必须一致**（`tests/test_i18n.py::test_catalogs_share_same_keyset` 强制校验）——新增 msgid 时需同步更新四个目录。新增待翻译串的提取与比对用 `python scripts/extract_i18n_strings.py`（AST 扫描运行时代码 print 常量串 + logger f-string 模板底稿并与四语目录比对；f-string 模板归一化约定：格式/转换符丢弃、表达式内双引号转单引号；纯占位符模板（如 `{color}{text}`）与 gettext 头部空 msgid 已过滤，不产生噪声）。
 
@@ -828,7 +825,7 @@ NETEASE_QUALITY_MAP = {"blueray": "OD", "ultra": "UHD", "high": "HD", "standard"
 | 最大同时录制数(0为不限制) | 0=不限制（同时兼作并发模式开关：0=动态调速，非0=固定并发） | 0 |
 | 同一时间访问网络的线程数 | 动态模式下为容量下限之一；固定模式下为固定并发限制值 | 3 |
 
-**测试**: `tests/test_scheduler.py` 共 16 用例，覆盖信号量调容、熔断器状态机（含探针租约超时自愈）、自适应容量缩放/下限、固定并发模式、按 key 隔离、录制并发软上限等。
+**测试**: `tests/test_scheduler.py` 覆盖信号量调容、熔断器状态机（含探针租约超时自愈）、自适应容量缩放/下限、固定并发模式、按 key 隔离、录制并发软上限等。
 
 ## 关键类与函数
 
@@ -1235,7 +1232,7 @@ PyInstaller `onedir` 模式 + `contents_directory='_internal'`，动态生成 `.
 | --- | --- | --- |
 | `DouyinLiveRecorder(.exe)` | `main.py` | 控制台（CLI 录制核心） |
 | `DouyinLiveRecorder-GUI(.exe)` | `gui.py` | 无控制台窗口（GUI） |
-| `DouyinLiveRecorder-Web(.exe)` | `web.py` | 控制台（Web 管理面板，监听 `0.0.0.0:8000`） |
+| `DouyinLiveRecorder-Web(.exe)` | `web.py` | 控制台（Web 管理面板，默认监听 `127.0.0.1:8000`；Docker/LAN 需在 `config.ini` 设 `web_host = 0.0.0.0`） |
 
 三个入口共用一个 `COLLECT`，依赖去重后体积约为独立打包的 1/3。
 
@@ -1254,7 +1251,7 @@ python build_exe.py --dual       # 同时生成 lite（无运行时）与 full�
 - `datas`：`src/javascript`（JS 签名脚本）、`i18n`（翻译）、`web`（前端静态资源），均经 `__file__` 定位，PyInstaller 自动收进 `_internal/`。
 - `config/` 不进 `_internal`，由 `copy_external_binaries()` 复制到 exe 同级（见目录规范）。
 - `hiddenimports`：`i18n`、`src.async_http`（main.py 经 `__import__` 动态导入）、`h2`（httpx[http2] 懒加载）；`a_web` 额外 `collect_submodules('uvicorn')`（协议模块按字符串导入）。
-- `excludes`：CLI 排除 GUI/Web 库（tkinter/customtkinter/pystray/PIL/fastapi/uvicorn/starlette）；GUI 排除 Web 库；Web 排除 GUI 库（tkinter/customtkinter/pystray；**2026-10-20 起不再排除 `PySide6`**——Web 托盘已迁 QSystemTrayIcon）；三个入口均额外排除 `brotlicffi`（修复打包后 brotlicffi 模块缺失 `error` 属性的报错，httpx 无 brotli 时自动回退）。
+- `excludes`：CLI 排除 GUI/Web 库（tkinter/customtkinter/pystray/PIL/PySide6/fastapi/uvicorn/starlette）；GUI 排除 Web 库；Web 排除 GUI 库（tkinter/customtkinter/pystray；**2026-10-20 起不再排除 `PySide6`**——Web 托盘已迁 QSystemTrayIcon）；三个入口均额外排除 `brotlicffi`（修复打包后 brotlicffi 模块缺失 `error` 属性的报错，httpx 无 brotli 时自动回退）。
 
 **版本号**：从 `pyproject.toml` 的 `version` 字段解析（单一事实源），用于 zip 命名，解析失败回退 `0.0.0`。`main.py` 运行时同样从 `pyproject.toml` 动态读取版本号（优先 `importlib.metadata`，回退直接解析文件）。
 

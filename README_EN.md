@@ -15,7 +15,7 @@ English&nbsp;&nbsp;|&nbsp;&nbsp;[简体中文](README.md)
 [![Downloads](https://img.shields.io/github/downloads/y123ao6/DouyinLiveRecorder/total)](https://github.com/y123ao6/DouyinLiveRecorder/releases/latest)
 [![Stars](https://img.shields.io/github/stars/y123ao6/DouyinLiveRecorder)](https://github.com/y123ao6/DouyinLiveRecorder/stargazers)
 
-A **lightweight** loop-monitoring live-stream recording tool that uses FFmpeg to record live sources from multiple platforms, supporting custom recording configuration and live-status notifications.
+A lightweight loop-monitoring live-stream recording tool that uses FFmpeg to record live sources from multiple platforms, supporting custom recording configuration and live-status notifications.
 
 Upstream project: [ihmily/DouyinLiveRecorder](https://github.com/ihmily/DouyinLiveRecorder)
 
@@ -52,10 +52,9 @@ Upstream project: [ihmily/DouyinLiveRecorder](https://github.com/ihmily/DouyinLi
    | --- | --- |
    | Windows x64 | `DouyinLiveRecorder-v<version>-windows-amd64-lite.zip` / `-full.zip` |
    | Linux x86_64 | `DouyinLiveRecorder-v<version>-linux-x86_64-lite.zip` / `-full.zip` |
-   | **Linux arm64** | `DouyinLiveRecorder-v<version>-linux-aarch64-lite.zip` / `-full.zip` |
+   | Linux aarch64 | `DouyinLiveRecorder-v<version>-linux-aarch64-lite.zip` / `-full.zip` |
    | macOS (Apple Silicon) | `DouyinLiveRecorder-v<version>-macos-arm64-lite.zip` / `-full.zip` |
 
-   > The architecture segment for Linux arm64 reads **`aarch64`** — that is what `platform.machine().lower()` actually
    > On Linux a lite package is fetched in this order: `yum` → `apt` → the official month-end build downloaded directly (verified against the asset digest published by `api.github.com`); only when all of those fail does the app ask you to install ffmpeg manually.
 2. After extracting, add live-room URLs to `URL_config.ini` inside the `config` folder
 3. Run `DouyinLiveRecorder.exe` to start recording
@@ -69,6 +68,8 @@ cd DouyinLiveRecorder
 
 # Install dependencies (uv is recommended)
 uv sync
+# `uv sync` resolves exactly from the repository's uv.lock into .venv; the lock ships with the repo and stays aligned with pyproject.toml.
+# CI and container images use pip + requirements.txt (floor-based resolution) and do not consume uv.lock, so the two paths can land on different versions.
 
 # Or use pip
 pip install -r requirements.txt
@@ -128,13 +129,6 @@ SHA256 baseline mismatch), install it yourself in three steps:
 Installing system-wide works equally well (`winget install Gyan.FFmpeg`, Chocolatey, or any build you trust) —
 the app also looks the binary up on `PATH`.
 
-**When the error is a SHA256 baseline rejection** (the log says to delete something matching
-`_ffmpeg_official*.zip.sha256` and retry): delete those sidecar files **in the app directory** and restart.
-The sidecar records the digest seen on first download, while the gyan.dev URL is a rolling address — once
-upstream ships a new build the old baseline necessarily mismatches, and removing it lets the app re-record a
-baseline for the new build. (Its strength equals the write permissions of that directory, so it is not an
-independent trust root and does not replace the official digest document.)
-
 > Scope: **full** release packages already bundle ffmpeg, so normally nothing has to be installed; **lite**
 > packages and the single-file script do not, and need either the automatic install or the steps above.
 > On macOS the automatic install uses Homebrew; on Linux the order is `yum` → `apt` → the official month-end
@@ -176,7 +170,7 @@ DouyinLiveRecorder/
 │   ├── danmaku: base · collector · danmaku_monitor · srt_writer · ws_client · platforms/ · proto/
 │   └── javascript/             # 5 signing scripts
 ├── web/                        # index.html · app.js · motion.js · style.css
-├── i18n/                       # zh_CN po/mo (1206 keys + header = 1207 entries) · en_US.json · en_GB.json · zh_TW.yaml
+├── i18n/                       # zh_CN po/mo (913 keys + header = 914 entries) · en_US.json · en_GB.json · zh_TW.yaml
 ├── typings/                    # third-party type stubs
 ├── downloads/ · logs/ · backup_config/  # runtime output (git-ignored)
 ├── scripts/                    # run_gates · check_* · compile_po · sync_metadata · smoke_test · sync_version
@@ -185,6 +179,7 @@ DouyinLiveRecorder/
 ├── main.py / gui.py / web.py   # CLI / GUI / Web entry points
 ├── i18n.py · msg_push.py · build_exe.py
 ├── requirements.txt · pyproject.toml · uv.lock
+├── rust/                       # PyO3 extension src._dlr_core (Cargo.toml + rust-toolchain.toml + src/)
 ├── Dockerfile · docker-compose.yaml · .dockerignore · .gitignore · .gitattributes
 ├── index.html · StopRecording.vbs
 └── README.md · README_EN.md · CODE_WIKI.md · CODE_WIKI_EN.md · AGENTS.md
@@ -525,7 +520,7 @@ python web.py
 After startup, open `http://localhost:8000` in a browser.
 
 Features:
-- **Dashboard**: real-time view of monitored/recording counts, error count, remaining disk, recording list, and log stream (SSE push)
+- **Dashboard**: real-time view of monitored/recording counts, error count, remaining disk, recording list, and logs (polled periodically)
 - **Room management**: online CRUD of live-room addresses, enable/disable (auto hot-loaded into the recording main loop)
 - **Config editor**: edit each config.ini item online (recording settings/push/Cookie, etc.); sensitive config items are masked
 - **File browser**: browse the downloads directory and download recording files
@@ -545,7 +540,7 @@ Main API routes (all require a Token, except when auth is disabled):
 | `/api/config` | GET/PUT | Read / modify config |
 | `/api/language` | GET/PUT | Query / switch UI language |
 | `/api/files`, `/api/files/download` | GET | Recording file browse and download |
-| `/api/logs`, `/api/logs/stream` | GET | Log query / SSE real-time push |
+| `/api/logs` | GET | Query the latest N log lines |
 | `/api/danmaku` | GET | Danmaku monitor snapshot |
 
 The Web mode shares the same recording engine and config file with CLI mode; CRUD of live-room addresses is auto hot-loaded by the recording main loop.
@@ -775,6 +770,7 @@ ports:
 ```bash
 # Use uv (recommended)
 uv sync --dev
+# --dev adds the dev dependency group on top of the uv.lock resolution without bypassing the lock.
 
 # Or use pip
 pip install -r requirements.txt
@@ -811,7 +807,7 @@ pytest
 
 ### Project documentation
 
-- [CODE_WIKI.md](CODE_WIKI.md) - project architecture doc (detailed module descriptions, dependencies, design patterns)
+- [CODE_WIKI_EN.md](CODE_WIKI_EN.md) - project architecture doc (detailed module descriptions, dependencies, design patterns)
 
 ### Web/API smoke testing
 
@@ -860,8 +856,10 @@ sudo apt install ffmpeg
 # macOS
 brew install ffmpeg
 
-# Windows
-# The program ships with ffmpeg, no install needed
+# Windows: the full release package bundles ffmpeg, no install needed;
+# for the lite package / single-file script, if auto-install fails, place
+# ffmpeg.exe (+ ffprobe.exe) at <app dir>\ffmpeg\ffmpeg.exe as described in
+# 'Installing ffmpeg manually (Windows user guide)' above - not under ffmpeg\bin\.
 ```
 
 **Q: Which ffmpeg is actually used on an Apple Silicon (M-series) Mac?**
@@ -874,7 +872,7 @@ system PATH" all hold, the program **prefers the system one** (e.g. what `brew i
 installs, a native arm64 build) and no longer prepends the bundled `ffmpeg/` directory to `PATH`.
 In every other case (Intel Mac, Windows, Linux, no ffmpeg on the system, or the PATH hit turns
 out to be the bundled copy itself) the previous behaviour is kept and the bundled build is used.
-The single-file script `douyin_live_recorder_standalone.py` applies the same criteria; there it
+The single-file script `scripts/douyin_live_recorder_standalone.py` applies the same criteria; there it
 shows up as `find_ffmpeg()` returning the system build's path instead of reordering `PATH`.
 
 How to confirm which copy is in effect:
@@ -997,30 +995,9 @@ This project is open-sourced under the [MIT License](LICENSE). Stars and Forks a
 - **Gate readings**: `run_gates.py` goes from 10/10 to 11/11 all green; full pytest 4847 passed / 16 skipped / 0 warnings (host `NO_PROXY` left as-is, 2026-11-07) and 5859 passed / 16 skipped (2026-12-02, only the 8 host-environment failures in `tests/test_ci_retry_action.py`); coverage 84.63% → snapshot 84.69% (all 67 modules meet thresholds); mypy clean across 247 files on both platforms, basedpyright 0/0/0, `ty check` All checks passed.
 - **Live / end-to-end**: live-network increments cover client construction, proxy resolution and the source probe (`pypi.org` 200 / HTTP/2, public HLS test stream PASS); the two GUI Qt test files give 65 passed; this round changes neither ffmpeg arguments nor platform parsing, so there is no incremental live-room ffmpeg recording item.
 
-### v4.7.0 (2026-11-01) — Release-path pinning fully dynamized (node GPG-verified adopt / ffmpeg three-slot build-day official manifests and month-end tag resolution) / runtime pins re-pinned to node v26.13.0 / release-build Linux GUI smoke missing Qt runtime libs fixed / release credential-check false positive eradicated (SEV-2213) / setuptools build floor 84.1.0 and brotli floor 1.2.1 security bumps / CI Linux platform-sensitive tests made platform-agnostic and the POSIX graceful-stop flag added
-
-> Full entry (the four section bodies on release chain & build, fixes, dependency changes and tests & verification) has been moved verbatim to the [archive volume](docs/changelog/release-notes-history-en.md) (imported: v4.7.0).
-
-### v4.6.0 (2026-10-18 ~ 2026-10-31) — tkinter GUI stack removed entirely (PySide6 is the only window implementation) / unified ICO icon support (GUI tray, Web tray and page, packaged artifacts) / Web system tray moved to PySide6 and GUI log wrap following the window width / five full code-review rounds with remediation (per-hop SSRF re-checks, dangerous config keys, outbound read caps) / line-ending pinning and date-free regression-lock test filenames / metadata reconciliation and CI tool bumps / repo-wide comment slimming
-
-> Full entry in the [archive volume](docs/changelog/release-notes-history-en.md) (imported: v4.6.0).
-
-### v4.5.0 (2026-10-02 ~ 2026-10-17) — GUI window layer migrated to PySide6 (Qt6) and UI modernization phases 4-6 closed out / mobile and short-link platforms added (b23.tv / m.douyu.com / hy.fan / Xiaohongshu normalization) / Linux arm64 ffmpeg plus multi-arch GHCR images / startup bytecode-cache purge and the release-chain online pin-source layer / tolerant config.ini duplicate-key reader and three rounds of i18n machine checks / full-workspace code review and two metadata reconciliation passes
-
-> Full entry in the [archive volume](docs/changelog/release-notes-history-en.md) (imported: v4.5.0 / v4.4.0 / v4.3.0).
-
-### v4.4.0 (2026-09-29 ~ 2026-10-01) — Web panel migrated from FastAPI to Starlette (fastapi/pydantic removed, 24 route contracts preserved verbatim) / Web frontend motion layer & mobile adaptation / GUI theme layer (phase 3) and adaptive label wrapping eradicating the DPI freeze / root cure for the douyin HEVC-origin-room "no usable source" deadlock & h265 candidates admitted by save format / two full code-review rounds with P0 fixes (standalone SSRF triple guard, ffmpeg command log masking, etc.) / i18n blind-spot backfill / dependency & doc reconciliations
-
-> Full entry in the [archive volume](docs/changelog/release-notes-history-en.md) (imported: v4.5.0 / v4.4.0 / v4.3.0).
-
-### v4.3.0 (2026-09-16 ~ 2026-09-27) — P0 fix for 100% recording failure on ffmpeg master builds (`-thread_queue_size` narrowed upstream to an output-only option) / boolean config parsing unified (`true/false` silently broke 8 settings and blocked 9 overseas platforms) / two full code-review rounds (62 + 106 graded fixes) / supply-chain hardening (official hashes first + GPG verification + Lanzou fallback removed) / four release-chain faults fixed (**the lite package shipped to users briefly never existed**) / Apple Silicon ffmpeg PATH yield policy / per-room log correlation field & `/health` probe endpoint / build artifact size −21.6% / coverage 73.28% → 82.03% (dedicated push) and 83.91% (final, 09-27)
-
-> Full entry in the [archive volume](docs/changelog/release-notes-history-en.md) (imported: v4.5.0 / v4.4.0 / v4.3.0).
-
 ### Earlier entries (archived)
 
-Historical release notes have been moved verbatim to [release-notes-history-en.md](docs/changelog/release-notes-history-en.md): v4.0.0 ~ v4.0.9.4 (17 entries) on 2026-09-28, v4.2.0 / v4.1.0 (2 entries) on 2026-10-18, v4.5.0 / v4.4.0 / v4.3.0 (3 entries) on 2026-10-31, and v4.6.0 (1 entry) on 2026-11-04; that volume also restores the trailing `…` / mid-sentence cuts left by the previous trimming pass against the `.workbuddy/docold` baseline (exact rule in its header).
-The root document keeps the full v4.8.0 entry plus the summaries and index pointers of v4.7.0 and earlier; the v4.7.0 four-section bodies were imported on 2026-12-03; the full history lives in the archive volume.
+Historical release notes have been moved verbatim to [release-notes-history-en.md](docs/changelog/release-notes-history-en.md)
 
 ## 💬 For questions or requests, please open an Issue. Stars and Forks are welcome
 
