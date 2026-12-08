@@ -10,6 +10,7 @@
 
 | 版本条目 | 日期 |
 | --- | --- |
+| v4.9.0 (2026-12-08) — 直播链接识别口径统一：准入由 host 精确相等改为 DNS 标签边界 + 祖域条目；配置行 URL 文本清洗、短链长度阈值放宽、抖音接口分支改按 host+path、Shopee 地区站补分派 | 2026-12-08 |
 | v4.8.0 (2026-12-06) — 上游漂移自动跟进：node 在声明主版本内选最新 LTS，ffmpeg linux 月末解析改「最高稳定代次」；无需人工改钉定表即可适配官网新版本/新哈希，静态表退为离线回退基线 | 2026-12-06 |
 | v4.8.0 (2026-12-06) — 运行时钉定随上游 node v26.14.0 重钉 + 在线清单签名判据从单钥扩为官方 8 把发布钥匙集合；ffmpeg 三平台同批抬到 9.1（BtbN 月末标签改发 9.1 令旧 glob 静默失效） | 2026-12-06 |
 | v4.7.0 (2026-11-01) — 发布构建 Linux GUI 冒烟缺装 Qt 运行库：smoke:gui 两平台同挂「零输出 + 退出码 1」，Linux 安装步镜像 ci.yml 清单并补两缺口 | 2026-11-01 |
@@ -6431,3 +6432,15 @@ black 全仓 134 文件全绿、isort 全绿、`check_annotations` 全通过、`
 - **归档指针连带修正**：`README.md` / `README_EN.md` 末段原写「根文档只保留最近发布版本 v4.7.0 的概要与索引指针」，与新增的完整条目冲突，改为「保留当前版本 v4.8.0 的完整条目 + v4.7.0 及更早版本的概要与索引指针」（EN 同义）。
 - **信息完整性**：两文件条目顺序（新增功能 → 修复 → 破坏性变更 → 依赖 → 维护 → 测试）、小节层级与条目数逐项对应；专有名词沿用既有英文译法（PyO3 hotspot migration Phase 1、maturin build backend、NO_PROXY、sectionless config backups 等）。
 - **DoD 豁免**：纯文档改动执行 1+4+6；未改动任何代码、配置与依赖清单。
+
+## 2026-12-08 — 直播链接识别口径统一：准入改 DNS 标签边界 + 祖域条目，URL 文本清洗与短链准入放宽，Shopee 地区站补分派（v4.9.0 周期内）
+
+- **问题定位方法**：以参照工程（StreamGet）的平台分派/解析实现为对照，在 `main.py` 上做准入—分派一致性回放：用真实粘贴形态（30+ 条）跑 `_platform_host_admitted` 复刻判据与 `_PLATFORM_RESOLVERS` 全部匹配器，统计「分派命中但准入拒绝」与「准入通过但无解析器」两类集合，得到五类可复现缺陷。
+- **准入与分派口径分叉（主因）**：准入原为 `url_host in PLATFORM_HOST` **精确串相等**，分派是 `_match_host` 的 DNS 标签边界匹配。同一平台下的合法形态因此被判「未知链接」，在读取配置阶段就被整行注释掉，用户只看到「本行包含未知链接」。实测被误杀：`www.weibo.com`、`www.sooplive.co.kr`、`www.showroom-live.com`、`lehaitv.com`、`tb.cn`、`6.cn`、`ybw1666.com`、`tlclw.com`、`7u66.com`。修法：新增 `_platform_host_admitted()`（等于条目，或条目作为后缀且前一位是点），并把上述 8 处「条目比片段窄」的白名单写法改成祖域条目；因分派片段与白名单同源（`test_every_platform_host_has_a_resolver` 钉死白名单 ⊆ 分派），放宽后准入仍是分派子集，不会新增空转路径。
+- **Shopee 地区站无限空转**：分派片段固定为 `live.shopee.co`，而准入侧把 `live.shopee.<TLD>` 全部归一到该条目 → `live.shopee.sg` / `.co.th` 等地区站准入通过但无解析器，每轮 `_resolve_unrecognized` 空转（永不录制、不记 `record_error`）。新增 `_match_shopee_live()`（整串锚定 `live\.shopee\.(<tld>|co\.<tld>|com\.<tld>)` 与 `shp.ee` 族），落地页合法性仍由 `spider._shopee_is_allowed_host` 逐段判定；`live.shopee.evil.com` 这类仿冒形态由锚定后缀挡住（用例已锁）。
+- **URL 文本清洗**：分享文案粘贴带来的零宽字符、中文标点尾巴与说明文字不影响 host 判定，却会被下游「取 URL 末段当房间号」的实现吃进房间号（`web_rid="123456）"`），最终只报一句与真实原因无关的「房间不存在 / 疑似风控」且每轮重试都失败。新增 `_clean_url_text()`：去首尾空白与零宽字符 → 首个空白处截断（合法 URL 不含空白）→ 剥尾部标点；仅内存内裁剪，不改写用户配置，查询参数一律不动。
+- **短链被长度阈值静默丢弃**：准入前 `if len(line) < 18` 把 `https://3.cn/abc`（16 字）、`https://b23.tv/ab`（17 字）与真正的坏行一起无痕 `continue`。改为 `_url_line_is_noise()`：只在「短且不含类 URL 片段」时跳过，短链一律进准入判定。
+- **抖音接口分支判据**：`"v.douyin.com" not in record_url and "/user/" not in record_url` 是整串子串判定，`?enter_from=v.douyin.com`、`?share_path=/user/x` 这类查询参数会把它切错接口（与本仓「只认 urlsplit 出的 host」的既定口径相反）。抽出 `_douyin_needs_app_api()`，只按 host（`v.douyin.com` 及其子域）与 path（`/user/`）判定。
+- **回归锁**：`tests/test_platform_dispatch.py` 新增 5 组用例——准入样本必须命中**恰好一个** resolver、仿冒域（`evilweibo.com` / `youtube.com.evil.com` / `live.shopee.evil.com`）既不进准入也不进分派、`_platform_host_admitted` 的标签边界正反例、`_clean_url_text` 五形态、`_url_line_is_noise` 短链与空行、`_douyin_needs_app_api` 查询参数不参与判定。变异验证：把 `live.shopee.evil.com` 判据改回 `startswith` 后新用例当场转红，随后按原字节还原。
+- **真机验证（真实 URL，2026-12-08）**：`https://live.bilibili.com/6` → `B站直播` / anchor=`哔哩哔哩英雄联盟赛事` / `is_live=True` / `record_url` 非空；`https://www.huya.com/660000` → `虎牙直播` / anchor=`虎牙英雄联盟赛事` / `is_live=True` / `record_url` 非空。两条均走完整 `_resolve_platform_stream`（解析 + 选源），证明主链路零回归。新增准入形态（`youtube.com` / `m.youtube.com` / `twitch.tv` / `www.weibo.com` / Shopee 地区站）为路由级验证（命中唯一 resolver），未跑活房间录制：YouTube / Twitch 需海外活房间，`SKIP(无可用海外活房间)`，交回用户有活房间时补跑。
+- **门禁与残留**：`ruff format --check` / `ruff check --select E9,F821,F811,I` / `ty check` / `mypy`（win32 + linux 双跑，249 文件）/ `check_annotations.py` / `check_version.py` 全绿；全量 pytest **5899 passed / 16 skipped / 11 failed**，11 条均为改动前既有失败（8 条 `test_ci_retry_action` 因本机 WSL 无发行版、1 条 Rust 扩展 `core_version()` 4.8.0 与 `pyproject.toml` 4.9.0 未同批重建、2 条 `egg-info` / `uv.lock` 版本未重建），与本轮改动无关。

@@ -647,6 +647,11 @@ else:
     os.environ["PATH"] = _current_path
 
 PLATFORM_HOST = [
+    # 条目写法约定：分派片段是祖域时，这里也写祖域（"tlclw.com" 而非 "live.tlclw.com"）。
+    # 准入按 DNS 标签边界匹配，祖域条目自动覆盖 live./wap./www./m. 各站；只写子域会把同族
+    # 其它站判成「未知链接」并在读取配置阶段注释掉整行（实测 2026-12-08：www.sooplive.co.kr、
+    # showroom-live.com、lehaitv.com、tb.cn、6.cn、ybw1666.com、tlclw.com、7u66.com 均如此）。
+    # 仍写子域的是分派片段本身也是子域的平台（huya/tiktok/bilibili/kuaishou 等）。
     "live.douyin.com",
     "v.douyin.com",
     "www.douyin.com",
@@ -684,14 +689,11 @@ PLATFORM_HOST = [
     "fanxing2.kugou.com",
     "mfanxing.kugou.com",
     "www.huajiao.com",
-    "www.7u66.com",
-    "wap.7u66.com",
+    "7u66.com",
     "live.acfun.cn",
     "m.acfun.cn",
-    "live.tlclw.com",
-    "wap.tlclw.com",
-    "live.ybw1666.com",
-    "wap.ybw1666.com",
+    "tlclw.com",
+    "ybw1666.com",
     "www.inke.cn",
     "www.zhihu.com",
     "www.haixiutv.com",
@@ -699,12 +701,10 @@ PLATFORM_HOST = [
     "17.live",
     "www.lang.live",
     "m.pp.weimipopo.com",
-    "v.6.cn",
-    "m.6.cn",
-    "www.lehaitv.com",
+    "6.cn",
+    "lehaitv.com",
     "h.catshow168.com",
-    "e.tb.cn",
-    "m.tb.cn",
+    "tb.cn",
     "tbzb.taobao.com",
     "huodong.m.taobao.com",
     "3.cn",
@@ -715,48 +715,49 @@ PLATFORM_HOST = [
     "www.imkktv.com",
     "www.picarto.tv",
     "www.tiktok.com",
-    "play.sooplive.co.kr",
-    "m.sooplive.co.kr",
-    "www.sooplive.com",
-    "m.sooplive.com",
+    "sooplive.co.kr",
+    "sooplive.com",
     "www.pandalive.co.kr",
     "www.winktv.co.kr",
     "www.flextv.co.kr",
     "www.ttinglive.com",
     "www.popkontv.com",
-    "www.twitch.tv",
+    # 裸域而非 www 子域：准入按 DNS 标签边界匹配，写裸域可同时覆盖 www./m. 两种粘贴形态。
+    # 分派片段与此处同源（见 _PLATFORM_RESOLVERS 的 twitch.tv / youtube.com 两条），
+    # 两侧同时改写才不会出现「准入只认 www、分派只认裸域」的分叉。
+    "twitch.tv",
     "www.liveme.com",
-    "www.showroom-live.com",
+    "showroom-live.com",
     "chzzk.naver.com",
     "m.chzzk.naver.com",
     "live.shopee.co",
     "shp.ee",
-    "www.youtube.com",
+    "youtube.com",
     "youtu.be",
-    "www.faceit.com",
+    "faceit.com",
 ]
 
 OVERSEAS_PLATFORM_HOST = [
+    # 与 PLATFORM_HOST 同步用裸域：_host_in_platform_list 是**子串**判定，
+    # 裸域条目同样命中 www. / m. 形态，反之则漏（"youtube.com" 不含 "www.youtube.com"）。
     "www.tiktok.com",
-    "play.sooplive.co.kr",
-    "m.sooplive.co.kr",
-    "www.sooplive.com",
-    "m.sooplive.com",
+    "sooplive.co.kr",
+    "sooplive.com",
     "www.pandalive.co.kr",
     "www.winktv.co.kr",
     "www.flextv.co.kr",
     "www.ttinglive.com",
     "www.popkontv.com",
-    "www.twitch.tv",
+    "twitch.tv",
     "www.liveme.com",
-    "www.showroom-live.com",
+    "showroom-live.com",
     "chzzk.naver.com",
     "m.chzzk.naver.com",
     "live.shopee.co",
     "shp.ee",
-    "www.youtube.com",
+    "youtube.com",
     "youtu.be",
-    "www.faceit.com",
+    "faceit.com",
 ]
 
 CLEAN_URL_HOST_LIST = (
@@ -1757,6 +1758,74 @@ def _match_stream_suffix(*suffixes: str) -> Callable[[str], bool]:
     return _m
 
 
+# 准入侧的 host 判据：与分派侧 _match_host 同一「DNS 标签边界」口径，而不是精确串相等。
+# 精确相等会把**同一平台下已支持的合法变体**判成「未知链接」，在读取配置阶段就把整行注释掉，
+# 用户看到的是「本行包含未知链接」而非任何解析失败原因。实测（2026-12-08）被误杀的形态：
+#   www.weibo.com（白名单只有裸域 weibo.com，分派侧片段 weibo.com 本来就命中）
+#   www.sooplive.co.kr（白名单只有 play./m.，分派侧片段 sooplive.co.kr 本来就命中）
+# 判据是「等于条目」或「条目作为后缀且前一位是点」，故不会引入跨注册域误判；
+# 又因分派侧片段与白名单条目同源（tests/test_platform_dispatch.py::
+# test_every_platform_host_has_a_resolver 钉死「每条白名单都被某个 resolver 命中」），
+# 放宽后准入仍是分派的子集 —— 不会产生「准入通过但无解析器」的无限空转。
+def _platform_host_admitted(url_host: str) -> bool:
+    host = (url_host or "").strip().lower().strip(".")
+    if not host:
+        return False
+    for entry in PLATFORM_HOST:
+        token = entry.strip().lower().strip("/").strip(".")
+        if not token:
+            continue
+        if host == token or host.endswith("." + token):
+            return True
+    return False
+
+
+# 配置行里 URL 文本的清洗：用户从分享文案/聊天窗口粘贴时，地址常带首尾空白、零宽字符与中文标点尾巴
+# （"https://live.douyin.com/123456）"、"... 复制打开抖音"）。这些杂质不影响 host 判定，
+# 却会被下游「取 URL 末段当房间号」的实现当成房间号的一部分（web_rid="123456）"），
+# 最终只表现为一句与真实原因无关的「房间不存在 / 疑似风控」，且每轮重试都失败。
+# 这里只做无损裁剪，不改写配置：去首尾空白与零宽字符 → 首个空白处截断（合法 URL 不含空白）
+# → 剥掉尾部标点。拆分/Cookie 类查询参数一律不动。
+_URL_ZERO_WIDTH_CHARS = "\u200b\u200c\u200d\u2060\ufeff"
+_URL_TRAILING_JUNK_CHARS = "。，、；：！？）》」』】”’\"'<>.,;:!?)]}'"
+
+
+def _clean_url_text(text: str) -> str:
+    cleaned = (text or "").strip().strip(_URL_ZERO_WIDTH_CHARS).strip()
+    for index, char in enumerate(cleaned):
+        if char.isspace():
+            cleaned = cleaned[:index]
+            break
+    return cleaned.rstrip(_URL_TRAILING_JUNK_CHARS)
+
+
+# 准入前的早退判据：短行里**没有类 URL 片段**时才跳过（空行 / 纯标点行）。
+# 只按长度判会把合法短链一并静默丢掉（实测：https://3.cn/abc 16 字、https://b23.tv/ab 17 字），
+# 且与真正的坏行共用同一条无痕 continue，事后无从区分「太短」与「解析失败」。
+def _url_line_is_noise(line: str) -> bool:
+    return len(line) < 18 and not contains_url(line)
+
+
+# Shopee 直播链接匹配器：地区站是 live.shopee.<TLD> 形态（sg / co.th / com.my / vn ...），
+# 固定片段 "live.shopee.co" 只能命中新加坡站 → 其余地区站「准入通过但无解析器」，每轮落到
+# _resolve_unrecognized 空转（永不录制、不记 record_error，正是本文件反复记下的那种失效形态）。
+# 准入侧把各地区站收敛到白名单条目 live.shopee.co，分派侧必须同一口径。落地页/接口的
+# 合法性由 spider._shopee_is_allowed_host 在发请求前逐段判定，此处只做路由。
+# 必须整串锚定后缀形态：`live.shopee.evil.com` 也以 "live.shopee." 开头，
+# 用 startswith 会把它路由进 shopee 解析器（带 Cookie 请求外部域）。
+_SHOPEE_LIVE_HOST_PATTERN = re.compile(r"^live\.shopee\.(?:[a-z]{2,3}|co\.[a-z]{2,3}|com\.[a-z]{2,3})$")
+
+
+def _match_shopee_live(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return False
+    if host == "shp.ee" or host.endswith(".shp.ee"):
+        return True
+    return _SHOPEE_LIVE_HOST_PATTERN.match(host) is not None
+
+
 # 从一整行配置里取出 URL，供「本轮被跳过的行」在归并时整行豁免。URL 未必在第一段：行格式是
 # 「画质,URL,主播名」或「URL,主播名」，按 [,，] 切段后取第一个含 :// 的段（无协议头时取第一段——
 # 准入侧正是这样补 https://）。取不到（空行/纯标点）返回空串。
@@ -1776,6 +1845,22 @@ def _line_contains_url(line: str) -> str:
 # 新增平台在此追加，并在 _PLATFORM_RESOLVERS 登记。
 
 
+def _douyin_needs_app_api(record_url: str) -> bool:
+    # v.douyin.com 短链与 /user/ 主页只能走 app 接口（web/enter 不认短码，也不认主页路径）；
+    # 判据取 host 与 path，不看 query —— 整串子串判据会把 `?enter_from=v.douyin.com`、
+    # `?share_path=/user/x` 这类查询参数误判成短链/主页而切错接口（与 _match_host
+    # 「只认 urlsplit 解析出的 host」同一口径）。
+    try:
+        parts = urlsplit(record_url)
+    except ValueError:
+        # 畸形地址不是分派依据：交回调用方兜底（_resolve_platform_stream 的 except 记一轮未识别）
+        return False
+    host = (parts.hostname or "").lower()
+    if host == "v.douyin.com" or host.endswith(".v.douyin.com"):
+        return True
+    return parts.path.startswith("/user/")
+
+
 def _resolve_douyin_com(ctx: _PlatformResolveContext) -> None:
     record_url = ctx.record_url
     proxy_address = ctx.proxy_address
@@ -1789,13 +1874,13 @@ def _resolve_douyin_com(ctx: _PlatformResolveContext) -> None:
     # 「两次请求起点间隔 ≥ 3s」，并发槽的额外排队只会拉大间隔。
     _douyin_rate_limit()
     with semaphore:
-        if "v.douyin.com" not in record_url and "/user/" not in record_url:
+        if _douyin_needs_app_api(record_url):
             json_data = asyncio.run(
-                spider.get_douyin_web_stream_data(url=record_url, proxy_addr=proxy_address, cookies=dy_cookie)
+                spider.get_douyin_app_stream_data(url=record_url, proxy_addr=proxy_address, cookies=dy_cookie)
             )
         else:
             json_data = asyncio.run(
-                spider.get_douyin_app_stream_data(url=record_url, proxy_addr=proxy_address, cookies=dy_cookie)
+                spider.get_douyin_web_stream_data(url=record_url, proxy_addr=proxy_address, cookies=dy_cookie)
             )
         # 抖音弹幕:room_id 取 19 位 id_str(web/app 两种返回均含);user_id 随机12位;cookie 复用录制 cookie
         _douyin_room_id = ""
@@ -3285,7 +3370,9 @@ _PLATFORM_RESOLVERS: tuple[tuple[Callable[[str], bool], Callable[[_PlatformResol
     (_match_host("live.baidu.com"), _resolve_live_baidu_com),
     (_match_host("weibo.com"), _resolve_weibo_com),
     (_match_host("kugou.com"), _resolve_kugou_com),
-    (_match_host("www.twitch.tv"), _resolve_twitch_tv),
+    # 片段取裸域：解析侧只从 URL 末段取 channel（spider.get_twitchtv_stream_data），
+    # 与 host 无关；写裸域才能与白名单的 "twitch.tv" 条对同覆盖 www./m. 两种形态。
+    (_match_host("twitch.tv"), _resolve_twitch_tv),
     (_match_host("www.liveme.com"), _resolve_liveme_com),
     (_match_host("www.huajiao.com"), _resolve_huajiao_com),
     (_match_host("7u66.com"), _resolve_n7u66_com),
@@ -3305,10 +3392,12 @@ _PLATFORM_RESOLVERS: tuple[tuple[Callable[[str], bool], Callable[[_PlatformResol
     (_match_host("6.cn"), _resolve_n6_cn),
     (_match_host("lehaitv.com"), _resolve_lehaitv_com),
     (_match_host("h.catshow168.com"), _resolve_h_catshow168_com),
-    # Shopee 各地区站是 live.shopee.<TLD> 形态，片段取两段；单段 "live.shopee" 会因尾部残点
-    # 在标签边界判据下永假（白名单的 "live.shopee." 由准入侧单独归一，见 main() 主循环）。
-    (_match_host("live.shopee.co", "shp.ee"), _resolve_live_shopee),
-    (_match_host("www.youtube.com", "youtu.be"), _resolve_youtube_com),
+    # Shopee 各地区站是 live.shopee.<TLD> 形态，只用固定片段会漏掉非新加坡站
+    # （准入侧已把各地区站归一，两侧必须同一口径，见 _match_shopee_live）。
+    (_match_shopee_live, _resolve_live_shopee),
+    # 片段取裸域（白名单同为 "youtube.com"）：spider.get_youtube_stream_url 直接抓该 URL 的
+    # 播放页，裸域会 301 到 www，m. 形态同样下发 ytInitialPlayerResponse。
+    (_match_host("youtube.com", "youtu.be"), _resolve_youtube_com),
     # 补 huodong.m.taobao.com：它是白名单里的淘宝分享页 host，也是取流 Referer。
     (_match_host("tb.cn", "tbzb.taobao.com", "huodong.m.taobao.com"), _resolve_tb_cn),
     (_match_host("3.cn", "m.jd.com"), _resolve_n3_cn),
@@ -5405,9 +5494,10 @@ def main(non_interactive: bool = False) -> None:
                             )
                     _line_list.add(origin_line)
                     line = origin_line.strip()
-                    # 长度阈值只用于挡掉空行/纯标点行。阈值 18 会把合法短链（https://3.cn/xxx）
-                    # 一并静默挡掉，而它与「解析失败」共用同一条无痕 continue，事后无从区分。
-                    if len(line) < 18:
+                    # 早退判据见 _url_line_is_noise：短行且无类 URL 片段才跳过（空行/纯标点行）。
+                    # 原先单看长度（<18）会把合法短链（https://3.cn/abc、https://b23.tv/ab）
+                    # 与真正的坏行混在同一条无痕 continue 里一起丢掉。
+                    if _url_line_is_noise(line):
                         _unparsed_lines.add(origin_line)
                         continue
 
@@ -5473,6 +5563,9 @@ def main(non_interactive: bool = False) -> None:
                     else:
                         _url_line_list.add(url)
 
+                    # 先清洗文本再补协议：分享文案尾巴/零宽字符/中文标点会污染下游「取末段当房间号」
+                    # 的参数提取（见 _clean_url_text）。仅内存内裁剪，不改写用户配置。
+                    url = _clean_url_text(url)
                     url = "https://" + url if "://" not in url else url
                     # 2026-10-21：必须取 urlsplit().hostname 与分派侧（_match_host）
                     # 同口径。原用 url.split("/")[2]，带凭据地址（https://u:p@www.huya.com/123）得到的是
@@ -5490,7 +5583,10 @@ def main(non_interactive: bool = False) -> None:
 
                     # 准入与分派必须同一判据（_stream_path_suffix：按 path 取小写扩展名）：
                     # 整串包含会让 ?a=.flv 通过准入却落不到解析器，大小写敏感会误判 .M3U8。
-                    if url_host in PLATFORM_HOST or _stream_path_suffix(url) in (".flv", ".m3u8"):
+                    # host 判据走 _platform_host_admitted（标签边界），与 _match_host 同口径：
+                    # 精确相等会把 www.weibo.com / www.sooplive.co.kr 这类「分派本来支持」的形态
+                    # 判成未知链接并在本阶段注释掉整行。
+                    if _platform_host_admitted(url_host) or _stream_path_suffix(url) in (".flv", ".m3u8"):
                         if url_host in CLEAN_URL_HOST_LIST:
                             url = update_file(url_config_file, old_str=url, new_str=url.split("?")[0]) or url
 

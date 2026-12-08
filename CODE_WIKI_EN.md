@@ -1623,6 +1623,8 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 > **Section index**: the verbatim bodies below were moved to the [archive volume](docs/changelog/code-wiki-history-en.md) ("Imported: current release window") on 2026-10-31; this section keeps only the heading index. Search the archive by the original heading text.
 >
 
+### v4.9.0 (2026-12-08) - Live-link recognition unified: admission switched from exact host equality to DNS label-boundary matching plus parent-domain entries, config-line URL text cleaning (zero-width chars / share-text tail / CJK punctuation), short-link length gate relaxed, Douyin API branch keyed on host+path, Shopee regional hosts dispatched; full body in the [archive](docs/changelog/code-wiki-history-en.md)
+
 ### v4.8.0 (2026-12-06) - Automatic upstream-drift follow: node picks the newest LTS within the declared majors, ffmpeg-linux month-end resolution takes the highest stable generation; upstream version/hash bumps no longer need a human pin-table edit, and the static table becomes the offline fallback baseline; full body in the [archive](docs/changelog/code-wiki-history-en.md)
 
 ### v4.8.0 (2026-12-06) - Runtime pins re-pinned to upstream node v26.14.0 + the online-manifest signature criterion widened from a single key to the official 8-key release set; ffmpeg bumped to 9.1 on all three platforms (BtbN's month-end tag now ships 9.1 only, silently invalidating the old glob); full body in the [archive](docs/changelog/code-wiki-history-en.md)

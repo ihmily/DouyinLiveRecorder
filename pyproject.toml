@@ -1,6 +1,6 @@
 [project]
 name = "DouyinLiveRecorder"
-version = "4.8.0"
+version = "4.9.0"
 description = "支持抖音、TikTok、YouTube、快手等51个平台的直播录制工具，支持循环录制、多人录制、消息推送"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -40,60 +40,21 @@ classifiers = [
 
 dependencies = [
     "requests>=2.34.2",
-    # urllib3：requests 的传递依赖，但本仓运行期的同步出站下载（ffmpeg / node 拉取与哈希核对，
-    # 经 requests）都穿过它，故显式声明下限（补-05：CVE-2026-44431 受影响 1.23 – < 2.7.0）。
-    # 下限 2.8.0（2026-10-01 deps-audit「下限复核」）：CVE-2026-97687/97688/97689 均影响 2.7.0、
-    #   修复于 2.8.0，旧下限自身落在受影响段；现装即 2.8.0，抬下限不改解析集合。
     "urllib3>=2.8.0",
     "loguru>=0.7.3",
     "pycryptodome>=3.23.0",
     "distro>=1.9.0",
     "tqdm>=4.69.0",
     "httpx[http2]>=0.28.1",
-    # httpx 的**可选**能力包（extra），本仓运行时真的会执行其代码，故必须显式声明——
-    # requirements.txt 与本节是「单源双写」，两侧包名集合必须逐项一致（回归锁：
-    # tests/test_regression_gates.py 断言集合相等，防单侧遗漏）。
-    # extra 只在 pip 解析 `.[extra]` 那一刻展开，而 Docker/CI 消费的是 requirements.txt
-    #   （`pip install -r`），把 httpx 写成裸名或换索引重装即静默丢失（2026-09-23 本机实测
-    #   `import h2` → ModuleNotFoundError）。触发点已回源到 httpx 源码：h2 来自
-    #   httpx._client.Client.__init__ 的 `if http2: import h2`（本仓 http2 默认为 True）；socksio 来自
-    #   httpx._transports.default 的 `socks5/socks5h` 分支 `import socksio`（本仓支持 socks5:// 写法）。
-    # h2 下限 >=4.4.1（2026-09-26 deps-audit「下限复核」）：PYSEC-2026-3628 / GHSA-6hr6-w5qg-qmwg
-    #   （重复 Host 头 → 请求走私）fixed=4.4.1，旧下限 4.3.0 自身即在受影响段（它只修了同源的
-    #   PYSEC-2026-1435）；现装与 uv.lock 均已是 4.4.1。
     "h2>=4.4.1",
     "socksio>=1.0.0",
     "exejs>=1.0.1",
-    "PyExecJS>=1.5.1",
-    # [2026-10-03 阶段5] customtkinter 已随 UI 现代化阶段4（tkinter.ttk 自研控件层）摘除
-    # GUI 主窗口迁 PySide6：QSS token 可 1:1 还原设计稿的圆角/投影/弹簧动效（ttk 无法原生实现），
-    #   下界 6.12 是本机实测支持 Python 3.14.8 的最小版。2026-10-20 起 Web 入口托盘
-    #   （src/web_tray.py）改走 QSystemTrayIcon，本包同时是 GUI 与 Web 两入口的运行时依赖。
-    #   [历史注] pystray / Pillow 已同批摘除：遗留 tkinter 托盘（gui.py::SystemTray）退役，
-    #   两入口托盘统一为 Qt + QPainter 现画图标，PIL 全仓再无调用点——旧注释「保留的原因改为
-    #   tkinter 版 gui.py 的托盘仍在用」的前提已失效，故两包一并移出 [project.dependencies] 与 .gui。
     "PySide6>=6.12.0",
-    # starlette 下限 >=1.3.1：兼顾 CVE-2026-48710（受影响 <=1.0.0）与 PYSEC-2026-2280/2281
-    # （修复于 1.1.0）、PYSEC-2026-248/249（修复于 1.3.0/1.3.1）——旧下限 0.49.1、乃至补-05 抬的
-    # 1.0.1 都仍放行受影响段。现装 1.10.0；审计口径见 ci.yml deps-audit「下限复核」。
     "starlette>=1.3.1",
     "uvicorn[standard]>=0.51.0",
-    # [2026-10-20] python-multipart>=0.0.32 摘除（与 requirements.txt 同批，两侧包名集合必须相等）：
-    #   原理由写「表单 / 文件上传解析（Web 接口接收配置上传）」，但该上传接口并不存在——全仓无
-    #   `.form()` / `UploadFile` 调用点，web/ 前端亦无 FormData / <input type=file> / enctype。
-    #   Starlette 仅在 Request.form() 内部 import 它，无该调用点即不构成运行期依赖。
-    # 弹幕 WS 客户端：additional_headers/proxy 为 websockets 14.0+ API，下界须钉 14.0
-    # （12/13.x 时 connect() 直接 TypeError 且被重连循环吞掉，弹幕永远连不上）
     "websockets>=14.0",
-    # 弹幕链（src/collector.py 工厂 + src/platforms/ 各平台采集器 + src/proto/ 协议解码）运行时依赖：
-    # protobuf 解析抖音弹幕协议（下限 6.33.5：PYSEC-2026-1805 影响 6.31.1，修复于 5.29.6 / 6.33.5；
-    # 现装 7.36.2），brotli 解压 B站弹幕。上限 <8（F-14）：douyin_pb2.py 由 protoc 25.x 生成
-    # （gencode 4.25.3），跨大版本升级 runtime 有 gencode 兼容窗口外失效风险，升级前须同代 protoc 重新生成。
     "protobuf>=6.33.5,<8",
-    # brotli 下限 1.2.1（2026-11-01 deps-audit「下限复核」）：PYSEC-2026-4322 影响 1.2.0、修复于 1.2.1，
-    # 旧下限自身落在受影响段；现装即 1.2.1，抬下限不改解析集合。
     "brotli>=1.2.1",
-    # i18n YAML 翻译目录支持（i18n/zh_TW.yaml；缺失时仅损失该格式，JSON/gettext 不受影响）
     "PyYAML>=6.0.3",
 ]
 
@@ -129,35 +90,15 @@ Changelog = "https://github.com/y123ao6/DouyinLiveRecorder/releases"
 Sponsor = "https://github.com/sponsors/y123ao6"
 
 [build-system]
-# maturin 后端:PyO3 扩展(src._dlr_core,Rust 侧源码 rust/)随发行包编译(规格
-# docs/rust-acceleration/spec-phase1-url-matching.md §6.1)。下限 1.9 = 本仓切换时
-# 实测可用的 1.x 线(构建隔离环境解析到的实际版本以 uv.lock/构建日志为准),上限 <2 防
-# 主版本破坏性变更;抬下限须与 CI/Docker 侧的 maturin 版本对齐后统一动。
-# [历史注] 原 backend 为 setuptools.build_meta,requires = ["setuptools>=84.1.0", "wheel"],
-# 下限 84.1.0 是 GHSA-xmj3-9gf7-h52w 修复版(Wheel.install_as_egg 命名空间路径逃逸,Windows 下
-# 可在目标目录外写 __init__.py)的解析面加固;切 maturin 后该加固点失去作用对象(maturin 不走
-# 旧式 egg 路径),保留本注作为历史事实,防止后人误以为可回退 setuptools 而不补下限。
 requires = ["maturin>=1.9,<2.0"]
 build-backend = "maturin"
 
 [tool.maturin]
-# 布局:Rust crate 在 rust/(manifest-path 指入),Python 源码以仓库根为 python-source。
-# 与 setuptools 时代的对账关系:packages 五项收敛为 python-packages = ["src"](子包
-# gui_qt/platforms/proto 随父包递归打包,不需要逐一列出);py-modules 五项无包目录可挂,
-# 经 include 逐文件带上——漏列会让 [project.scripts] 三入口装出后 ModuleNotFoundError。
-# 安装面对账基准:切换前 setuptools 基线 wheel 的 86 项清单,内容面必须一致(仅新增
-# _dlr_core 扩展与 WHEEL 标签从 py3 变 cp314-abi3 属预期差异)。
 manifest-path = "rust/Cargo.toml"
 python-source = "."
 python-packages = ["src"]
 module-name = "src._dlr_core"
 features = ["pyo3/extension-module"]
-# 子包必须显式保证进包:显式列 python-packages 不依赖 maturin 的发现逻辑,漏项会让
-# src/platforms(各平台弹幕采集器)与 src/proto(抖音弹幕 protobuf)以 ModuleNotFoundError
-# 炸在导入链上(基线 wheel 的 filelist.txt 可核对)。src.gui_qt / src.gui_qt.pages 随
-# 父包 src 一并递归;gui.py:main() 委托到 src.gui_qt.app.main(),main_window.py 又相对导入
-# .pages.{config,danmaku,dashboard,quality,runlog}——漏列任一子包,装出的 douyin-recorder-gui
-# 入口在第一段导入就 ModuleNotFoundError。
 include = [
     { path = "main.py", format = ["sdist", "wheel"] },
     { path = "web.py", format = ["sdist", "wheel"] },
@@ -172,27 +113,16 @@ include = [
     { path = "src/proto/*.proto", format = ["sdist", "wheel"] },
 ]
 
-# 运行时兼容范围的唯一事实源（CI 矩阵 / Docker 构建参数 / 静态检查目标 / 文档均按此对齐，
-# 回归锁在 tests/test_runtime_version_compat.py）。下限保持 3.14：全库 PEP 758 无括号多异常
-# 写法在 3.13 及以下连解析都过不了，抬下限会立刻丢掉旧版；3.15 为新增上界，不是替换。
-# Node.js 两条 LTS 同时受支持：24.22.2 是旧线，26.14.0 是当前 dist/index.json 的首条 LTS。
 [tool.douyin-live-recorder]
 python_versions = ["3.14", "3.15"]
 node_versions = ["24.22.2", "26.14.0"]
 
 [tool.mypy]
-# 基准取**最低**支持版本：改成 3.15 会丢掉 3.14 的类型语义面；3.15 由 ci.yml typecheck job
-# 追加一趟 `mypy --python-version 3.15` 覆盖（本机 2.4.1 实测 245 source files / 0 issues）。
 python_version = "3.14"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
 ignore_missing_imports = true
-# 检查范围（单一事实源）：CI 与本地都直接跑 `mypy`（不带路径参数）消费此列表，避免
-# 「CI 查 A、本地查 B」的覆盖面漂移；显式传参（如 mypy src/）仍优先生效。
-# 只收产品代码与本仓测试：src/ 包 + 根入口 + 打包脚本 + 维护脚本 + tests/。tests/ 纳入的
-# 理由：门禁早已要求 `mypy tests/`，但只靠自觉会漂移（2026-09-13 新增的黄金快照用例即带着
-# 12 处缺注解混入，门禁实际已红未察）。
 files = [
     "src",
     "main.py",
@@ -204,11 +134,6 @@ files = [
     "scripts",
     "tests",
 ]
-# 排除目录（正则 re.search 按「相对路径 + 正斜杠归一 + 目录补尾 /」的子串匹配；本地工具生成目录
-# 与 .gitignore/.dockerignore 同源维护）。运行时二进制目录必须锚定成目录段形态 (^|/)<名>/：
-# 裸名字会按子串命中任何含该名字的模块路径——裸 "ffmpeg" 曾把 src/ffmpeg_*.py 与
-# tests/test_ffmpeg_*.py 共 10 个文件整个排除在无参 mypy 门禁外（2026-10-03 锚定修复），裸 "node"
-# 同理误伤 node_install 两文件。其余条目现无 .py 路径碰撞，维持裸名；新增排除项时一律写锚定形态。
 exclude = [
     "(^|/)node/",
     "(^|/)ffmpeg/",
@@ -243,23 +168,9 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
-# pytest-asyncio 未显式设置该键时在收集期发 DeprecationWarning；锁定为 function 与当前实际
-# 行为一致，同时避免未来版本默认值改成 fixture-scope 造成跨用例事件循环语义漂移。
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
-    # 第三方弃用提示：starlette 本体在 `starlette/testclient.py` 导入期发出（类别
-    # StarletteDeprecationWarning，是 UserWarning 子类），与本项目代码无关。承重、不得删：
-    # 2026-09-30 实测带 `-W default::UserWarning` 跑 tests/test_web_api.py 时 warnings summary
-    # 恰落 1 条（源于该文件的 `from starlette.testclient import TestClient`）。
-    # [历史注] 原注释把触发方记作「fastapi testclient 内部 import」——2026-09-29 阶段2 移除
-    # fastapi/pydantic 后该归因已被证伪，告警一直由 starlette 自己发出。
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
-    # 第三方弃用提示（anyio 4.x 的 `abc.BlockingPortal` 别名迁移到 `from_thread`）。
-    # 现装组合下已不触发：starlette 1.10.0 的 testclient 三处引用一律走 `anyio.from_thread.BlockingPortal`
-    # （非别名路径），且带 `-W always::DeprecationWarning`（命令行 -W 覆盖本节 ini 过滤）跑
-    # tests/test_web_api.py + test_web_api_routes.py 后 warnings summary 为空。
-    # 保留理由是对声明下限 starlette>=1.3.1 整段的防御——本 venv 只有 1.10.0，未验证 1.3.x 的
-    # testclient 是否仍走别名路径，故不在此删；确认整段都不触发时可移除本条。
     "ignore:The anyio\\.abc\\.BlockingPortal alias is deprecated",
 ]
 
@@ -295,15 +206,7 @@ omit = [
 ]
 
 [tool.coverage.report]
-# 全库总闸。必须 <= scripts/check_coverage.py 的 GLOBAL_FLOOR（逐模块闸不得比总闸更宽，
-# 否则「新模块零测试」能绕过逐模块闸）。2026-10-24 两侧同批由 50 提到 60：全库实测 83.9%，
-# 50% 对新建模块已失去区分力。
 fail_under = 60
-# 用 exclude_also（追加）而非 exclude_lines（替换）：后者会整体丢掉 coverage 的三条默认排除
-# 规则（pragma 大小写变体 / `...` 省略号函数体 / `if TYPE_CHECKING:`），使覆盖率被系统性低估。
-# 四条须与 .coveragerc-concurrency（并发 job）逐条一致：pragma: no cover / def __repr__ /
-# raise NotImplementedError / if __name__ == .__main__.:。
-# 「if TYPE_CHECKING:」不单列——coverage 默认规则已含该写法，单列既不改结果又让两 job 条数对不齐。
 exclude_also = [
     "pragma: no cover",
     "def __repr__",
@@ -315,10 +218,6 @@ exclude_also = [
 
 [tool.ruff]
 include = ["*.py", "*.pyi"]
-# Ruff 自 2026-12-06 起为真门禁，接管原 black（ruff format）与 isort（lint 规则 I 导入序）。
-# lint 只收确定性错误三规则 E9/F821/F811 + 导入序 I；不启用 E4/E7/F 其余默认集：
-# E402（main.py 大量模块级 import 不在顶部）、F401（monkeypatch 目标导入）、F841、UP/BLE/SIM
-# 等与项目既有 mypy 门禁及「注释只增不改」约定系统性冲突，纳入只会制造假红面（详见 CODE_WIKI）。
 line-length = 120
 target-version = "py314"
 # 排除清单与 mypy/basedpyright/ty 同源（本地工具目录 + 运行期产物 + typings 存根）。
@@ -340,37 +239,15 @@ select = ["E9", "F821", "F811", "I"]
 "tests/test_regression_stream.py" = ["F821"]
 
 [tool.ty.rules]
-# ty 自 2026-12-06 起为真门禁（本地 + CI），与 mypy 双平台、basedpyright（本地）互补；
-# 逐行 # ty: ignore[规则] - 理由 抑制新增诊断，禁止整条规则 ignore 掩盖回归。
-# [Pytype 备案] 上游最新 2024.10.11 实测拒绝 Python >3.12（本仓 requires-python >=3.14，
-# 全仓 PEP 758 无括号 except 3.12 解析器亦不认），无法作为真门禁运行，故不列入 dev 依赖与门禁。
-# 以下三类与项目既定口径冲突且在「不改签名语义/断言/业务逻辑」约束下无法消除：
-# redundant-cast   74 条：删除 cast 属源码改动，且 mypy/basedpyright 均不报；
-# invalid-argument-type 60 条：dict 不变性，要求把形参 dict[str, object] 改 Mapping（签名语义变更）；
-# invalid-ignore-comment 7 条：注释文字中提及 `# type: ignore` 被误解析为真实指令（实证误报）。
 invalid-ignore-comment = "ignore"
 redundant-cast = "ignore"
 invalid-argument-type = "ignore"
 
 [tool.ty.environment]
-# 解析面必须显式钉定，否则同一份代码跟着运行环境漂移：本机是 win32 + .venv，
-# CI runner 是 linux，不钉时「本地全绿」根本推不出「CI 会绿」。2026-12-06 实测同一份
-# 代码两处读数分歧：① 目标平台（CI 那侧）为 linux 时 winreg.QueryValueEx 被判成
-# missing-attribute，本机 win32 恒绿（typeshed 按平台给成员）；② python 版本跟着
-# 解释器漂移（CI 的 static job 是 3.15、typecheck job 是 3.14）。
-# · python-version 取 3.14 = AGENTS「最低线不抬」：3.15 语义由 CI 的
-#   `mypy --python-version 3.15` 追加趟覆盖，ty 不重复承担；
-# · python-platform 钉 win32：本仓 Windows 专属 API（winreg / ctypes.WinDLL /
-#   subprocess.STARTUPINFO）密集，按 linux 目标裁决会把正常调用判成 missing-attribute；
-#   linux 一侧的符号面由 `mypy --platform linux` 覆盖。两值都写在这里，CLI 不重复传参。
 python-version = "3.14"
 python-platform = "win32"
 
 [tool.ty.src]
-# 检查范围与 [tool.mypy].exclude / [tool.basedpyright].exclude 同源（本地工具生成目录、
-# 运行期产物、存根与运行时二进制目录都不进类型检查）。不排除时 ty 会把 .workbuddy 下的
-# 历史基线副本与 .agents 的技能脚本一并扫进来——2026-12-06 CI 日志里那条
-# `.agents/.../php-fpm-probe.py` 的 unused-ignore 正来自这种越界扫描。
 exclude = [
     "**/node",
     "**/ffmpeg",
@@ -403,12 +280,6 @@ exclude = [
 ]
 
 [tool.basedpyright]
-# basedpyright 类型检查配置（本地补充门禁，CI 裁决仍以 mypy 为准）。
-# venvPath 用工作区相对路径指向 .venv：basedpyright 不支持 ${env:...} / ~ 展开，配置里也不
-# 写死机器专属绝对路径。.venv 已被 .gitignore 忽略，各开发者自行创建：
-#   python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
-# 同 mypy：本地严格度补充也按最低支持版本裁决；3.15 语义由 CI 的追加 mypy 趟把关。
-# pyrightconfig.json 必须同值（tests/test_pyright_config_parity.py 同源锁）。
 pythonVersion = "3.14"
 typeCheckingMode = "standard"
 venvPath = "."

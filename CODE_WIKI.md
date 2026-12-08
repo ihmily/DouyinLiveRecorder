@@ -1708,6 +1708,8 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 > **本节索引**：以下条目的逐字正文已于 2026-10-31 迁入 [归档卷](docs/changelog/code-wiki-history-zh.md) 的「迁入：当前发布周期」一节；本节仅保留标题索引，按标题原文可在归档卷检索。
 >
 
+### v4.9.0 (2026-12-08) — 直播链接识别口径统一：准入由「host 精确相等」改为 DNS 标签边界 + 祖域条目，配置行 URL 文本清洗（零宽字符 / 分享文案尾巴 / 中文标点）、短链长度阈值放宽、抖音接口分支改按 host+path 判定、Shopee 地区站补分派，正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
+
 ### v4.8.0 (2026-12-06) — 上游漂移自动跟进：node 在声明主版本内选最新 LTS，ffmpeg linux 月末解析改「最高稳定代次」；无需人工改钉定表即可适配官网新版本/新哈希，静态表退为离线回退基线，正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
 
 ### v4.8.0 (2026-12-06) — 运行时钉定随上游 node v26.14.0 重钉 + 在线清单签名判据从单钥扩为官方 8 把发布钥匙集合；ffmpeg 三平台同批抬到 9.1（BtbN 月末标签改发 9.1 令旧 glob 静默失效），正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)

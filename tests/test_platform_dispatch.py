@@ -425,3 +425,101 @@ def test_forced_direct_download_platforms_carry_cookie(main_mod: Any) -> None:
     for platform in only_flv:
         assert platform in entries, f"强制直下平台 {platform} 未向探针/录制头/直下转发 Cookie（L-04 回归）"
         assert entries[platform].endswith("_cookie"), f"{platform} 未绑定配置项变量: {entries[platform]}"
+
+
+# --------------------------------------------------------------------------------------
+# 准入 host 判据与分派同口径（DNS 标签边界 + 祖域条目）
+#
+# 准入原为「url_host **精确等于**白名单条目」。同一平台下的合法形态会因此被判「未知链接」，
+# 在读取配置阶段就被整行注释掉，而分派表本来就命中它们 —— 用户只看到一句「本行包含未知链接」，
+# 无从知道地址本身是好的（实测 2026-12-08：www.weibo.com / youtube.com / m.youtube.com /
+# twitch.tv / www.sooplive.co.kr / live.shopee.sg 全部如此）。
+#
+# 本组用例锁两件事：
+#   1. 这些形态被准入接受（_platform_host_admitted / _match_shopee_live）；
+#   2. 被接受即必然被**恰好一个** resolver 命中 —— 否则就是「准入通过但无解析器」的
+#      无限空转（永不录制、不记 record_error、白占监控位）。
+_ADMITTED_HOST_SAMPLES = (
+    "https://www.weibo.com/live/abc",
+    "https://youtube.com/live/abc",
+    "https://m.youtube.com/watch?v=abc",
+    "https://twitch.tv/abc",
+    "https://www.sooplive.co.kr/station/abc",
+    "https://live.shopee.sg/x",
+    "https://live.shopee.co.th/x",
+    "https://s.shp.ee/x",
+)
+
+# 反例：跨注册域的仿冒形态一律不得准入，也不得被任何 resolver 命中
+_REJECTED_HOST_SAMPLES = (
+    "https://evilweibo.com/live/abc",
+    "https://youtube.com.evil.com/live/abc",
+    "https://live.shopee.evil.com/x",
+)
+
+
+@pytest.mark.parametrize("url", _ADMITTED_HOST_SAMPLES)
+def test_admitted_host_variants_hit_exactly_one_resolver(main_mod: Any, url: str) -> None:
+    handlers = [getattr(handler, "__name__", "") for matcher, handler in main_mod._PLATFORM_RESOLVERS if matcher(url)]
+    assert len(handlers) == 1, f"{url} 分派命中 {handlers}（准入通过后必须落到唯一解析器）"
+
+
+@pytest.mark.parametrize("url", _REJECTED_HOST_SAMPLES)
+def test_lookalike_hosts_are_not_admitted_nor_dispatched(main_mod: Any, url: str) -> None:
+    host = main_mod.urlsplit(url).hostname or ""
+    assert main_mod._platform_host_admitted(host) is False
+    assert main_mod._match_shopee_live(url) is False
+    assert [h for m, h in main_mod._PLATFORM_RESOLVERS if m(url)] == []
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["www.weibo.com", "youtube.com", "m.youtube.com", "twitch.tv", "www.sooplive.co.kr", "www.showroom-live.com"],
+)
+def test_platform_host_admitted_accepts_label_boundary_variants(main_mod: Any, host: str) -> None:
+    assert main_mod._platform_host_admitted(host) is True
+
+
+def test_platform_host_admitted_rejects_cross_domain_lookalike(main_mod: Any) -> None:
+    # 标签边界判据：evilweibo.com 不含 ".weibo.com" 的前导点，必须为假
+    for host in ("evilweibo.com", "youtube.com.evil.com", "", "   "):
+        assert main_mod._platform_host_admitted(host) is False
+
+
+# --------------------------------------------------------------------------------------
+# 配置行文本清洗与短链准入
+#
+# 用户从分享文案粘贴的地址常带中文标点尾巴 / 分享说明 / 零宽字符。这些杂质不影响 host 判定，
+# 却会被下游「取 URL 末段当房间号」的实现吃进房间号（web_rid="123456）"），最终只表现为
+# 一句与真实原因无关的「房间不存在 / 疑似风控」，且每轮重试都失败。
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("https://live.douyin.com/123456）", "https://live.douyin.com/123456"),
+        ("https://live.douyin.com/123456 复制打开抖音", "https://live.douyin.com/123456"),
+        ("\u200bhttps://www.huya.com/123\u200b", "https://www.huya.com/123"),
+        ("https://www.youtube.com/watch?v=abc。", "https://www.youtube.com/watch?v=abc"),
+        # 合法查询参数一律不动
+        ("https://live.bilibili.com/123?x=1", "https://live.bilibili.com/123?x=1"),
+    ],
+)
+def test_clean_url_text_trims_share_text_junk(main_mod: Any, raw: str, expected: str) -> None:
+    assert main_mod._clean_url_text(raw) == expected
+
+
+def test_url_line_is_noise_keeps_short_links(main_mod: Any) -> None:
+    # 阈值 18 只用于挡空行/纯标点行：含类 URL 片段的短链（3.cn / b23.tv）必须进准入判定，
+    # 否则会被无痕丢弃（与「解析失败」共用同一条 continue，事后无从区分）
+    assert main_mod._url_line_is_noise("https://3.cn/abc") is False
+    assert main_mod._url_line_is_noise("https://b23.tv/ab") is False
+    assert main_mod._url_line_is_noise("") is True
+    assert main_mod._url_line_is_noise("。。") is True
+
+
+def test_douyin_api_branch_ignores_query_string_tokens(main_mod: Any) -> None:
+    # 分支判据只看 host 与 path：查询参数里出现 "v.douyin.com" / "/user/" 不是分派依据
+    assert main_mod._douyin_needs_app_api("https://live.douyin.com/123") is False
+    assert main_mod._douyin_needs_app_api("https://live.douyin.com/123?enter_from=v.douyin.com") is False
+    assert main_mod._douyin_needs_app_api("https://live.douyin.com/123?share_path=/user/x") is False
+    assert main_mod._douyin_needs_app_api("https://www.douyin.com/user/abc") is True
+    assert main_mod._douyin_needs_app_api("https://v.douyin.com/iRNBho6/") is True
