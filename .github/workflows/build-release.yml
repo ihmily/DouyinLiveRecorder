@@ -379,8 +379,10 @@ jobs:
         shell: bash
         run: gpg --version | head -2
 
-      # PyInstaller 来自 pyproject [project.optional-dependencies].build，
-      # 不写死版本，保持与项目声明一致（>=6.10.0）。
+      # PyInstaller 与 maturin（Rust 扩展构建后端）都来自 pyproject
+      # [project.optional-dependencies].build，不写死版本，保持与项目声明一致（>=6.10.0 / >=1.9,<2.0）。
+      # 必须显式装 `.[build]` 而不是只 `pip install .`：后者只靠 PEP 517 构建隔离临时解析后端，
+      # 本 job 里拿不到与 [build-system] 同源的版本约束，也无法在装完后核对 maturin 是否存在。
       - name: Install dependencies
         uses: ./.github/actions/retry
         with:
@@ -389,6 +391,11 @@ jobs:
             python -m pip install --upgrade pip
             && pip install -r requirements.txt
             && pip install ".[build]"
+
+      # `.[build]` 里必须真的带出 maturin（构建后端）；缺了就是 extra 声明与安装面脱节，
+      # 本步当场红，而不是等到产物缺 src._dlr_core 时才发现。用 `python -m` 而非裸命令。
+      - name: Assert build backend present (maturin from .[build])
+        run: python -m maturin --version
 
       # --require-pinned：显式表达「发布路径缺钉定即终止」（build_exe.py 在 CI 下本来也
       # 会因 GITHUB_ACTIONS=true 默认开启，这里写出来是为了让发布命令自解释）。

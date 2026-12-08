@@ -439,7 +439,7 @@ class TestMsgPushMaskingAndCleanup:
 
 
 class _JsCtxAcceptingTimeout:
-    # 桩 exejs（requirements 首选）与新版 PyExecJS 的运行时上下文：前者签名是
+    # 桩 exejs（requirements 唯一执行引擎）与新版 PyExecJS 的运行时上下文：前者签名是
     # call(key, *args, timeout=None)，后者是 call(*args, **kwargs)，两者都会把 timeout 透传给子进程。
     def __init__(self, delay: float = 0.0, raise_after: float = 0.0) -> None:
         self.kwargs: dict[str, Any] = {}
@@ -450,11 +450,12 @@ class _JsCtxAcceptingTimeout:
         # 只记录「运行时侧真正收到的 kwargs」——判据②的落点，不是「有没有调用 call」
         self.kwargs = {"timeout": timeout}
         if self._delay:
-            # 忽略 timeout 的桩：模拟「运行时侧不生效」的形态（正是回退分支的 PyExecJS 1.5.1），
-            # 用来证明外层 asyncio.wait_for 是独立的第二道闸，而不是同一条闸的重复。
+            # 忽略 timeout 的桩：模拟「运行时侧不生效」的形态（PyExecJS 1.5.1 即如此；本仓已不再
+            # 安装该包，桩保留为「运行时不匹配」的防御性覆盖），用来证明外层 asyncio.wait_for
+            # 是独立的第二道闸，而不是同一条闸的重复。
             time.sleep(self._delay)
         if self._raise_after:
-            # 模拟「外层先超时、被放弃的工作线程随后才失败」：execjs 自己的 timeout 略晚于
+            # 模拟「外层先超时、被放弃的工作线程随后才失败」：exejs 自己的 timeout 略晚于
             # 外层预算时，异常落在一支已无人等待的 future 上。
             time.sleep(self._raise_after)
             raise RuntimeError("late runtime-side timeout")
@@ -463,8 +464,8 @@ class _JsCtxAcceptingTimeout:
 
 class _JsCtxLegacyPyExecJS:
     # 桩「PyExecJS 1.5.1」形态：AbstractRuntimeContext.call(self, name, *args) 不接受任何关键字参数。
-    # utils 顶部 `except ImportError` 回退分支拿到的就是这份签名——无条件透传 timeout 会让该环境下
-    # 全部 JS 签名平台（抖音 xbogus / LiveMe / 嗨秀）以 TypeError 全废。
+    # 本仓 2026-12-08 起不再安装 PyExecJS（该回退分支已删除），本桩保留为「运行时不匹配」的防御性
+    # 覆盖：无条件透传 timeout 会让该形态下全部 JS 签名平台（抖音 xbogus / LiveMe / 嗨秀）以 TypeError 全废。
     def __init__(self) -> None:
         self.args: tuple[object, ...] = ()
 
@@ -511,7 +512,7 @@ class TestRunJsAsyncTimeoutBudget:
     async def test_abandoned_thread_failing_later_does_not_leak_a_loop_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # 外层预算先到位、execjs 侧稍后才失败（两条 timeout 竞态的常见形态）时，异常落在一支已无人
+        # 外层预算先到位、exejs 侧稍后才失败（两条 timeout 竞态的常见形态）时，异常落在一支已无人
         # 等待的 future 上。不主动取用的话，asyncio 会在该 future 被 GC 时向事件循环报 "Future
         # exception was never retrieved"——污染「pytest 0 警告」门禁与用户日志，且真正归因被埋掉。
         ctx = _JsCtxAcceptingTimeout(raise_after=0.4)

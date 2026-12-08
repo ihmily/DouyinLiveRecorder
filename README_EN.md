@@ -890,7 +890,7 @@ when `config.ini` has `是否启用日志文件 = 是`), which states explicitly
 > Docker is unaffected by this policy: the image installs ffmpeg via apt, and on Apple Silicon
 > the Linux arm64 container is built/run for the host architecture, so it is native already.
 
-**Q: Shows "Node.js missing" or "execjs"-related errors**
+**Q: Shows "Node.js missing" or "exejs"-related errors**
 
 ```bash
 # Ubuntu/Debian

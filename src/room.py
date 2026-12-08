@@ -121,7 +121,7 @@ async def get_xbogus(url: str, headers: dict[str, str] | None = None) -> str:
     query = urllib.parse.urlparse(url).query
     # UA 必须与签名计算所用的一致（headers 键大小写不敏感）
     user_agent = next((v for k, v in headers.items() if k.lower() == "user-agent"), HEADERS["User-Agent"])
-    # 原为同步读文件 + execjs.compile().call()（起 node 子进程阻塞等 stdout），而本函数被抖音
+    # 原为同步读文件 + exejs.compile().call()（起 node 子进程阻塞等 stdout），而本函数被抖音
     # 解析链路高频调用 → 冻结事件循环且每次重复编译。改 utils.run_js_async：阻塞段丢线程池，
     # 编译产物按 (路径, mtime) 缓存。
     xbogus = cast(str, await utils.run_js_async(f"{JS_SCRIPT_PATH}/x-bogus.js", "sign", query, user_agent))

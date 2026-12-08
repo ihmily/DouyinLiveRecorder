@@ -373,3 +373,98 @@ class TestGetDouyinAppStreamData:
         assert mock_web.call_args.args[0] == "https://live.douyin.com/47884081925"
         # 回归：主页路径必须透传 cookies
         assert mock_web.call_args.args[2] == "ttwid=fake"
+
+    @pytest.mark.asyncio
+    async def test_root_live_page_url_delegates_to_web(self) -> None:
+        # 网页端分享形态 www.douyin.com/root/live/<id>：原实现按子串 "live.douyin.com/" 判定
+        # → 漏判 → 落到短链分支（get_sec_user_id 必失败），直播间永远解析不出来。
+        room_data = {"anchor_name": "root形态主播", "status": 4}
+        with (
+            patch("src.spider.get_sec_user_id", new_callable=AsyncMock) as mock_sec,
+            patch("src.spider.get_douyin_web_stream_data", new_callable=AsyncMock, return_value=room_data) as mock_web,
+        ):
+            result = await spider.get_douyin_app_stream_data(
+                "https://www.douyin.com/root/live/745964462470", cookies="ttwid=fake"
+            )
+        assert result.get("anchor_name") == "root形态主播"
+        assert mock_web.call_args.args[0] == "https://www.douyin.com/root/live/745964462470"
+        assert mock_sec.await_count == 0
+
+    @pytest.mark.asyncio
+    async def test_bare_live_host_still_delegates_to_web(self) -> None:
+        # 只有直播间域、没有房间键的地址：仍交给网页端（由它显式报「取不到房间号」），
+        # 不要落到短链分支去白发一次探测请求。
+        with (
+            patch("src.spider.get_sec_user_id", new_callable=AsyncMock) as mock_sec,
+            patch("src.spider.get_douyin_web_stream_data", new_callable=AsyncMock, return_value={}) as mock_web,
+        ):
+            _ = await spider.get_douyin_app_stream_data("https://live.douyin.com/", cookies="ttwid=fake")
+        assert mock_web.await_count == 1
+        assert mock_sec.await_count == 0
+
+
+# 5) extract_douyin_web_rid —— 路径取段（web_rid）的口径锁
+
+
+class TestExtractDouyinWebRid:
+    # 直播间直链的 web_rid 必须按 urlsplit 的 path 取末段：整串子串判据会把
+    # www.douyin.com/root/live/<id> 的**整串 URL** 当房间键，接口必错且每轮重试失败。
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("https://live.douyin.com/745964462470", "745964462470"),
+            ("https://live.douyin.com/yall1102", "yall1102"),
+            ("https://live.douyin.com/yall1102/", "yall1102"),
+            ("https://live.douyin.com/745964462470?anchor_share_id=1", "745964462470"),
+            ("https://live.douyin.com/745964462470#frag", "745964462470"),
+            ("https://live.douyin.com/live/745964462470", "745964462470"),
+            ("https://www.douyin.com/root/live/745964462470", "745964462470"),
+            ("https://www.douyin.com/live/745964462470", "745964462470"),
+            ("https://www.douyin.com/root/live/745964462470/", "745964462470"),
+        ],
+    )
+    def test_live_room_shapes_yield_room_key(self, url: str, expected: str) -> None:
+        assert spider.extract_douyin_web_rid(url) == expected
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://v.douyin.com/iQFeBnt/",  # 短码不是房间键，必须跟随 302
+            "https://v.douyin.com/CeiU5cbX",
+            f"https://www.douyin.com/user/{SEC_UID}",  # 主页：先解析抖音号
+            "https://www.douyin.com/share/user/abc",  # 分享主页
+            "https://live.douyin.com/",  # 只有域，没有房间键
+            "https://www.douyin.com/root/live",  # 只有页面段
+            "https://live.douyin.com",  # 无 path
+            "https://live.douyin.com/?from=x",  # 无 path 只有 query
+            "http://[::1:notaport]/a",  # 畸形 authority
+        ],
+    )
+    def test_non_room_shapes_return_empty(self, url: str) -> None:
+        assert spider.extract_douyin_web_rid(url) == ""
+
+    @pytest.mark.asyncio
+    async def test_root_live_url_calls_web_enter_with_room_id(self) -> None:
+        # 端到端（接口层）：root/live 形态必须把 <id> 作为 web_rid 传给 web/enter，
+        # 而不是把整串 URL 塞进查询参数。
+        api_json = '{"status_code":0,"data":{"data":[{"status":4}],"user":{"nickname":"root主播"}}}'
+        mock_req = AsyncMock(side_effect=[api_json])
+        with patch("src.spider.async_req", mock_req):
+            result = await spider.get_douyin_web_stream_data(
+                "https://www.douyin.com/root/live/745964462470", cookies="ttwid=fake"
+            )
+        assert result.get("anchor_name") == "root主播"
+        called_url = mock_req.call_args.kwargs["url"]
+        assert "web_rid=745964462470" in called_url
+        assert "web_rid=https" not in called_url
+
+    @pytest.mark.asyncio
+    async def test_missing_room_key_raises_instead_of_querying_api(self) -> None:
+        # 取不到房间键必须显式失败（脱敏后带 URL），不得拿整串 URL 去请求接口。
+        mock_req = AsyncMock()
+        with patch("src.spider.async_req", mock_req):
+            result = await spider.get_douyin_web_stream_data("https://live.douyin.com/", cookies="ttwid=fake")
+        # 外层兜底口径不变：任何异常都归为 {"anchor_name": ""}，但接口一次都不该被调用
+        assert result.get("anchor_name") == ""
+        assert mock_req.await_count == 0

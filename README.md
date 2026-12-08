@@ -868,7 +868,7 @@ which ffmpeg              # 指向包内 ffmpeg/ 目录 = 用的是包内那份
 > Docker 镜像不受此策略影响：镜像内的 ffmpeg 由 apt 安装，Apple Silicon 上按本机架构构建/运行
 > Linux arm64 容器，本来就是原生执行。
 
-**Q: 提示 "缺少 Node.js" 或 "execjs" 相关错误**
+**Q: 提示 "缺少 Node.js" 或 "exejs" 相关错误**
 
 ```bash
 # Ubuntu/Debian

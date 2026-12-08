@@ -124,7 +124,7 @@ See "Features" for the platforms with feedback/downgrade alerting; when the qual
 | Python 3.14 / 3.15 | Core programming language |
 | asyncio + httpx | Asynchronous network requests and async decorators |
 | FFmpeg | Video recording and transcoding |
-| Node.js + exejs/PyExecJS | Run JavaScript signing algorithms (exejs preferred, PyExecJS fallback) |
+| Node.js + exejs | Run JavaScript signing algorithms (exejs is the only engine; PyExecJS removed) |
 | Loguru | Structured logging |
 | PySide6 (Qt6) | GUI and system tray (the window layer is `src/gui_qt/`; both the GUI and Web entry trays use QSystemTrayIcon (since 2026-10-20); the tkinter/ttk implementation was fully removed on 2026-10-31) |
 | Starlette + uvicorn | Web management panel backend |
@@ -763,7 +763,7 @@ async def some_function():
 - Detects function type via `asyncio.iscoroutinefunction()`
 - Async functions use `async wrapper` to correctly `await` and catch exceptions
 - Uniformly returns `{}` empty dict, compatible with the caller's `.get()` usage
-- `execjs.ProgramError` handled separately (Node.js environment issue)
+- `ProgramError` (mapped from `exejs.ExejsProgramError`) handled separately (Node.js environment issue)
 
 ### Dynamic Concurrency Adjustment
 
@@ -813,8 +813,7 @@ def host_of(url: str) -> str: ...
 | pycryptodome | >=3.23.0 | Cryptographic algorithms (SM3, RC4, AES) |
 | distro | >=1.9.0 | Linux distribution detection |
 | tqdm | >=4.69.0 | Download progress bar |
-| exejs | >=1.0.1 | JavaScript execution engine (active-maintained successor to PyExecJS, preferred) |
-| PyExecJS | >=1.5.1 | JS execution engine fallback compatibility (used when exejs is not installed) |
+| exejs | >=1.0.1 | JavaScript execution engine (active-maintained successor to PyExecJS; the only engine since 2026-12-08, PyExecJS removed) |
 | PySide6 | >=6.12.0 | GUI window layer (`src/gui_qt/`, QSS token themes + Qt widgets) + Web entry system tray (`src/web_tray.py`, migrated from pystray on 2026-10-20; the 6.12 floor is the measured minimum that supports Python 3.14.8) |
 | starlette | >=1.3.1 | ASGI framework (`src/web_api.py` migrated from FastAPI to depend on Starlette directly in phase 2; lower bound 0.49.1 → 1.0.1 → 1.3.1, see the CVE/PYSEC notes) |
 | uvicorn[standard] | >=0.51.0 | ASGI server |
@@ -1622,6 +1621,18 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 
 > **Section index**: the verbatim bodies below were moved to the [archive volume](docs/changelog/code-wiki-history-en.md) ("Imported: current release window") on 2026-10-31; this section keeps only the heading index. Search the archive by the original heading text.
 >
+
+### v4.9.0 (2026-12-08) - CI release/packaging `.[build]` install made self-checking: comments state why a bare `pip install .` is forbidden, each job gains `python -m maturin --version`, and `tests/test_ci_build_extra.py` adds 4 locks (same version range / explicit install / probe step / no bare install); full body in the [archive](docs/changelog/code-wiki-history-en.md)
+
+### v4.9.0 (2026-12-08) - `maturin>=1.9,<2.0` explicitly listed in the `[build]` extra (same range as `[build-system] requires`): `pip install -e ".[build]"` installs PyInstaller plus the Rust build backend, with uv.lock / egg-info regenerated; full body in the [archive](docs/changelog/code-wiki-history-en.md)
+
+### v4.9.0 (2026-12-08) - Build pipeline completed: maturin 1.16.0 installed locally so `maturin develop --release` works, with a "Local Rust extension build" section added to the AGENTS build commands and `build-details.md` (Cargo version coupling / Windows `cargo test` PATH pitfall / cargo fallback); full body in the [archive](docs/changelog/code-wiki-history-en.md)
+
+### v4.9.0 (2026-12-08) - Rust extension version aligned: `rust/Cargo.toml` 4.8.0 -> 4.9.0 with `src/_dlr_core.pyd` rebuilt (`core_version()` returns the compile-time `CARGO_PKG_VERSION`), `cargo test` (5) and the differential lock (1006) pass; full body in the [archive](docs/changelog/code-wiki-history-en.md)
+
+### v4.9.0 (2026-12-08) - JS execution engine unified on exejs: the PyExecJS fallback branch in `src/spider.py` / `src/utils.py` and the `typings/execjs/` stubs are removed (exejs ships py.typed), `ProgramError` stays public and maps to `ExejsProgramError`, egg-info / uv.lock regenerated without PyExecJS; full body in the [archive](docs/changelog/code-wiki-history-en.md)
+
+### v4.9.0 (2026-12-08) - Douyin web_rid now extracted from `urlsplit().path` (new `extract_douyin_web_rid`): the `www.douyin.com/root/live/<id>` web-share shape is supported where the old code put the whole URL into web_rid; short links, homepages and missing room keys return an empty string and fail explicitly; full body in the [archive](docs/changelog/code-wiki-history-en.md)
 
 ### v4.9.0 (2026-12-08) - Live-link recognition unified: admission switched from exact host equality to DNS label-boundary matching plus parent-domain entries, config-line URL text cleaning (zero-width chars / share-text tail / CJK punctuation), short-link length gate relaxed, Douyin API branch keyed on host+path, Shopee regional hosts dispatched; full body in the [archive](docs/changelog/code-wiki-history-en.md)
 

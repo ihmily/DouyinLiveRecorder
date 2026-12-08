@@ -49,7 +49,7 @@ def is_safe_http_url(url: str) -> bool:
 # ─────────────────────────────────────────────────────────────
 # JS 执行
 #
-# 多个平台（LiveMe / 嗨秀 / 抖音 X-Bogus / 咪咕）需调 node 子进程执行签名脚本；execjs 内部即起子进程
+# 多个平台（LiveMe / 嗨秀 / 抖音 X-Bogus / 咪咕）需调 node 子进程执行签名脚本；exejs 内部即起子进程
 # 并阻塞等 stdout，在「每房间独立线程 + 独立事件循环」模型下会**冻结该房间的整个事件循环**（咪咕最坏
 # 30s），且每次调用都重新读文件 + compile。本组工具统一解决两点：① 按 (路径, mtime) 缓存编译产物；
 # ② 把阻塞段丢进专用线程池，协程侧只 await。
@@ -60,7 +60,7 @@ _js_compile_cache: dict[str, tuple[float, object]] = {}
 _js_compile_lock = threading.Lock()
 
 # ── 签名脚本完整性钉定 ──
-# src/javascript/ 下的脚本是各平台签名算法的混淆产物（内含 eval），经 execjs 交给 node 执行；它们
+# src/javascript/ 下的脚本是各平台签名算法的混淆产物（内含 eval），经 exejs 交给 node 执行；它们
 # 是**被执行的代码**，一旦被篡改（供应链投毒、误操作覆盖、下载到错误版本）就静默产出错误签名，
 # 表现为「某平台突然全部解析失败」且极难归因。本表记录基线 SHA256，供 get_compiled_js /
 # run_node_script_async 比对。
@@ -152,21 +152,22 @@ def get_compiled_js(js_path: str) -> object:
         _check_js_hash(js_path, raw)
         # 解码必须带 errors="replace"：脚本属外部可改写的输入（用户手工更新、编辑器存成 GBK），
         # UnicodeDecodeError 会穿出本函数并被 76 处平台解析的 trace_error_decorator 归成「JS 执行环境
-        # 异常」，把「一个脚本文件的编码问题」误报成整条签名链故障；换成 U+FFFD 后 execjs 报的是语法
+        # 异常」，把「一个脚本文件的编码问题」误报成整条签名链故障；换成 U+FFFD 后 exejs 报的是语法
         # 错误，故障仍可见但归因落在真正的文件上。
         source = raw.decode("utf-8", errors="replace")
-        compiled = execjs.compile(source)
+        compiled = exejs.compile(source)
         _js_compile_cache[js_path] = (mtime, compiled)
         return compiled
 
 
 def _js_runtime_accepts_timeout(call_fn: Callable[..., object]) -> bool:
     # 兼容闸：timeout= 只有部分 JS 运行时接受。
-    #   · exejs（requirements 首选）：call(key, *args, timeout=None) → 内部 subprocess.run(timeout=…)，
+    #   · exejs（requirements 唯一执行引擎）：call(key, *args, timeout=None) → 内部 subprocess.run(timeout=…)，
     #     超时 kill 子进程；
-    #   · 新版 PyExecJS：call(*args, **kwargs) 里 kwargs.get("timeout") 同样有效；
-    #   · 已停止维护的 PyExecJS 1.5.1（回退分支可能拿到）：call(self, name, *args) 不收关键字 → 多传
-    #     即 TypeError，会让该环境下全部 JS 签名平台瞬间作废。
+    #   · 新版 PyExecJS：call(*args, **kwargs) 里 kwargs.get("timeout") 同样有效（PyExecJS 已于
+    #     2026-12-08 从依赖清单摘除，本条仅作运行时不匹配时的说明保留）；
+    #   · 已停止维护的 PyExecJS 1.5.1：call(self, name, *args) 不收关键字 → 多传即 TypeError，
+    #     会让该环境下全部 JS 签名平台瞬间作废（同上，本仓已不再安装该包）。
     # 故只在签名确实接受时透传；不接受时超时语义完全由外层 asyncio.wait_for 保证（代价：那条路径上
     # node 子进程不会被主动 kill，仅 await 侧能脱身）。
     try:
@@ -183,10 +184,10 @@ async def run_js_async(js_path: str, func_name: str, *args: object, timeout: flo
     # 脚本约定为 str / dict，调用方自行 cast。
     #
     # 超时预算必须**双保险**，两层缺一即留洞——
-    #   ① 运行时侧的 timeout= 是唯一能真正回收 node 子进程的一层（execjs 内部起子进程并在超时
+    #   ① 运行时侧的 timeout= 是唯一能真正回收 node 子进程的一层（exejs 内部起子进程并在超时
     #      时 kill），但它只管子进程，管不到本协程；
     #   ② asyncio.wait_for 管 await 侧：阻塞段跑在工作线程里，而**线程不可取消**，① 一旦不生效
-    #      （回退分支的 PyExecJS 1.5.1 不收 timeout；或子进程已死而管道未关）await 就永久挂住。
+    #      （运行时不接受 timeout，如 PyExecJS 1.5.1；或子进程已死而管道未关）await 就永久挂住。
     #      本仓房间线程模型是「每房间一个线程 + 各自 asyncio.run 逐轮驱动」，挂死即该轮永不返回、
     #      且**不归还网络信号量**（main.py 侧 `with semaphore: asyncio.run(...)`），单个房间就能把
     #      调度容量永久吃掉一格——正是本仓最忌的静默挂死形态。
@@ -205,7 +206,7 @@ async def run_js_async(js_path: str, func_name: str, *args: object, timeout: flo
 
 # JS 阻塞段**不能**丢进 `asyncio.to_thread` 的默认线程池：默认池由 asyncio 自己管，`asyncio.run()`
 # 收尾时 `shutdown_default_executor()` 给的是 **300 秒** join 超时，正好对上「内层超时语义失效 →
-# 工作线程永久阻塞」这条可达形态（PyExecJS 1.5.1 不收 timeout；execjs 在 kill 后又调一次不带超时的
+# 工作线程永久阻塞」这条可达形态（PyExecJS 1.5.1 不收 timeout；exejs 在 kill 后又调一次不带超时的
 # communicate），后果是房间线程停摆 5 分钟。改自有池后 asyncio.run 不再等它，房间线程只受本函数的
 # timeout 约束。上限 4 个 worker：JS 签名是短任务，池只是「别冻结事件循环」的载体，堆大只会放大
 # 「一堆线程同时挂死」时的资源占用。
@@ -362,14 +363,12 @@ async def run_node_script_async(script_path: str, *args: str, timeout: float = 3
     return await asyncio.wait_for(asyncio.to_thread(_sync_run), timeout=timeout)
 
 
-# 优先使用 exejs（PyExecJS 的活跃维护继任者），未安装时回退到 PyExecJS
-try:
-    import exejs as execjs
+# JS 执行引擎统一用 exejs（PyExecJS 的活跃维护继任者）。PyExecJS 已从依赖清单摘除并停止维护，
+# 回退分支随之删除：缺包直接 ModuleNotFoundError（启动期暴露），不留「静默降级到旧引擎」的路径。
+# ProgramError 这个名字保持不变（调用方与测试按此名捕获），底层映射到 ExejsProgramError。
+import exejs
 
-    ProgramError = execjs.ExejsProgramError
-except ImportError:
-    import execjs  # type: ignore[no-redef]
-    from execjs import ProgramError  # type: ignore[no-redef]
+ProgramError = exejs.ExejsProgramError
 
 import configparser
 

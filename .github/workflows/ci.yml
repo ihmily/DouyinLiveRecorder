@@ -5,7 +5,7 @@
 #   · 纯 Python 项目（requires-python >= 3.14，兼容至 3.15；ruff target py314），**无前端构建**
 #     —— web/ 仅为 Starlette 的静态资源（index.html / app.js / style.css），
 #        仓库内不存在 package.json / lock 文件，故 **不需要 npm ci / node build**。
-#   · Node.js 仅作为「JS 签名脚本运行时」：src/javascript/*.js 由 exejs / PyExecJS
+#   · Node.js 仅作为「JS 签名脚本运行时」：src/javascript/*.js 由 exejs
 #     调起，src/node_install.py 负责探测与自动下载 —— 因此 CI 只需保证 node 可执行，
 #     而非构建前端。
 #   · 依赖管理为单源双写：requirements.txt（运行时）与 pyproject.toml
@@ -958,7 +958,10 @@ jobs:
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0
             libxcb-render-util0 libxcb-shape0 libxcb-xinerama0
 
-      # PyInstaller 由 pyproject [project.optional-dependencies].build 声明
+      # PyInstaller 与 maturin（Rust 扩展构建后端）均由 pyproject
+      # [project.optional-dependencies].build 声明。显式装 `.[build]` 而非只 `pip install .`：
+      # 这样本 job 里的 maturin 与 [build-system] requires 同源（>=1.9,<2.0），
+      # 不依赖构建隔离的隐式解析，且装完可核（见下一步的 maturin --version）。
       - name: Install dependencies
         uses: ./.github/actions/retry
         with:
@@ -967,6 +970,11 @@ jobs:
             python -m pip install --upgrade pip
             && pip install -r requirements.txt
             && pip install ".[build]"
+
+      # `.[build]` 里必须真的带出 maturin（构建后端）；缺了就是 extra 声明与安装面脱节，
+      # 本步当场红，而不是等到发布产物缺扩展时才发现。用 `python -m` 而非裸命令：跨 shell/PATH 稳定。
+      - name: Assert build backend present (maturin from .[build])
+        run: python -m maturin --version
 
       - name: Build (lite) + smoke test CLI/Web/GUI
         run: xvfb-run -a python build_exe.py --smoke --no-runtime --no-zip

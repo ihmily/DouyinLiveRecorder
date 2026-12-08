@@ -124,7 +124,7 @@
 | Python 3.14 / 3.15 | 核心编程语言 |
 | asyncio + httpx | 异步网络请求与异步装饰器 |
 | FFmpeg | 视频录制与转码 |
-| Node.js + exejs/PyExecJS | 运行 JavaScript 签名算法（exejs 优先，PyExecJS 回退） |
+| Node.js + exejs | 运行 JavaScript 签名算法（exejs 为唯一引擎，PyExecJS 已摘除） |
 | Loguru | 结构化日志 |
 | PySide6 (Qt6) | GUI 图形界面与系统托盘（窗口层为 `src/gui_qt/`；GUI 与 Web 两入口托盘均走 QSystemTrayIcon（2026-10-20 起）；tkinter/ttk 实现已于 2026-10-31 完全移除） |
 | Starlette + uvicorn | Web 管理面板后端 |
@@ -850,7 +850,7 @@ async def some_function():
 - 使用 `asyncio.iscoroutinefunction()` 检测函数类型
 - 异步函数使用 `async wrapper` 正确 `await` 并捕获异常
 - 统一返回 `{}` 空字典，与调用方 `.get()` 用法兼容
-- `execjs.ProgramError` 单独处理（Node.js 环境问题）
+- `ProgramError`（映射自 `exejs.ExejsProgramError`）单独处理（Node.js 环境问题）
 
 ### 动态并发调整
 
@@ -900,8 +900,7 @@ def host_of(url: str) -> str: ...
 | pycryptodome | >=3.23.0 | 加密算法（SM3、RC4、AES） |
 | distro | >=1.9.0 | Linux 发行版检测 |
 | tqdm | >=4.69.0 | 下载进度条 |
-| exejs | >=1.0.1 | JavaScript 执行引擎（PyExecJS 的活跃维护继任者，优先使用） |
-| PyExecJS | >=1.5.1 | JS 执行引擎回退兼容（exejs 未安装时使用） |
+| exejs | >=1.0.1 | JavaScript 执行引擎（PyExecJS 的活跃维护继任者；2026-12-08 起为唯一引擎，PyExecJS 已摘除） |
 | PySide6 | >=6.12.0 | GUI 窗口层（`src/gui_qt/`，QSS token 主题 + Qt 控件）+ Web 入口系统托盘（`src/web_tray.py`，2026-10-20 起由 pystray 迁来；下界 6.12 为本机实测支持 Python 3.14.8 的最小版） |
 | starlette | >=1.3.1 | ASGI 框架（`src/web_api.py` 阶段2 由 FastAPI 迁移为直接依赖 Starlette 驱动；下限 0.49.1→1.0.1→1.3.1 见 CVE/PYSEC 说明） |
 | uvicorn[standard] | >=0.51.0 | ASGI 服务器 |
@@ -1707,6 +1706,18 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 
 > **本节索引**：以下条目的逐字正文已于 2026-10-31 迁入 [归档卷](docs/changelog/code-wiki-history-zh.md) 的「迁入：当前发布周期」一节；本节仅保留标题索引，按标题原文可在归档卷检索。
 >
+
+### v4.9.0 (2026-12-08) — CI 发布/打包 job 的 `.[build]` 安装加自证：注释写明「不退回裸 `pip install .`」，各增 `python -m maturin --version` 步，并新增 `tests/test_ci_build_extra.py` 4 条锁（版本区间同源 / 显式安装 / 自证步 / 禁裸安装），正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
+
+### v4.9.0 (2026-12-08) — `[build]` extra 显式列入 `maturin>=1.9,<2.0`（与 `[build-system] requires` 同源）：`pip install -e ".[build]"` 可一次装齐 PyInstaller + Rust 构建后端，uv.lock / egg-info 同步重生成，正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
+
+### v4.9.0 (2026-12-08) — 构建流程补全：本地安装 maturin 1.16.0 打通 `maturin develop --release`，AGENTS「构建命令」与 `build-details.md` 补「Rust 扩展本地构建」小节（Cargo 版本联动 / Windows `cargo test` 的 PATH 坑 / 无 maturin 时的 cargo 兜底），正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
+
+### v4.9.0 (2026-12-08) — Rust 扩展版本对齐：`rust/Cargo.toml` 4.8.0 → 4.9.0 并重编译 `src/_dlr_core.pyd`（`core_version()` 取编译期 `CARGO_PKG_VERSION`），`cargo test` 5 条与差分锁 1006 条通过，正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
+
+### v4.9.0 (2026-12-08) — JS 执行引擎统一为 exejs：删除 `src/spider.py` / `src/utils.py` 的 PyExecJS 回退分支与 `typings/execjs/` 存根（exejs 自带 py.typed），`ProgramError` 对外不变并映射 `ExejsProgramError`，egg-info / uv.lock 重生成后不再携带 PyExecJS，正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
+
+### v4.9.0 (2026-12-08) — 抖音 web_rid 取段改按 `urlsplit().path`（新增 `extract_douyin_web_rid`）：补 `www.douyin.com/root/live/<id>` 网页分享形态，原实现把整串 URL 当房间号；短链/主页/空房间键返回空串并显式报错，正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
 
 ### v4.9.0 (2026-12-08) — 直播链接识别口径统一：准入由「host 精确相等」改为 DNS 标签边界 + 祖域条目，配置行 URL 文本清洗（零宽字符 / 分享文案尾巴 / 中文标点）、短链长度阈值放宽、抖音接口分支改按 host+path 判定、Shopee 地区站补分派，正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
 

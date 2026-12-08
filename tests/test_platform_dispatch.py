@@ -521,5 +521,8 @@ def test_douyin_api_branch_ignores_query_string_tokens(main_mod: Any) -> None:
     assert main_mod._douyin_needs_app_api("https://live.douyin.com/123") is False
     assert main_mod._douyin_needs_app_api("https://live.douyin.com/123?enter_from=v.douyin.com") is False
     assert main_mod._douyin_needs_app_api("https://live.douyin.com/123?share_path=/user/x") is False
+    # 网页端分享形态同样走 web 分支（房间键由 spider.extract_douyin_web_rid 从 path 取）
+    assert main_mod._douyin_needs_app_api("https://www.douyin.com/root/live/745964462470") is False
+    assert main_mod._douyin_needs_app_api("https://live.douyin.com/live/745964462470") is False
     assert main_mod._douyin_needs_app_api("https://www.douyin.com/user/abc") is True
     assert main_mod._douyin_needs_app_api("https://v.douyin.com/iRNBho6/") is True

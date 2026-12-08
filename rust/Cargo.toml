@@ -3,7 +3,7 @@
 # publish = false:本 crate 只随本仓构建,不进 crates.io。
 name = "douyin-live-recorder-core"
 # 跟随主仓 pyproject version;check_version.py 不读本文件,发版时随版本提升清单手工同步。
-version = "4.8.0"
+version = "4.9.0"
 edition = "2024"
 publish = false
 

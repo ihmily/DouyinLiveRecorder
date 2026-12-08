@@ -216,7 +216,7 @@ hidden_common = [
     'i18n',                          # main.py 内部延迟导入
     'src.async_http',              # main.py 经 __import__ 动态导入
     'h2',                            # httpx[http2] 懒加载依赖
-    'exejs',                         # PyExecJS 继任者，try/except 条件导入需显式收集
+    'exejs',                         # JS 签名执行引擎（PyExecJS 的继任者）；显式收集防打包漏项
     'src._dlr_core',                 # PyO3 扩展：try/except 条件导入需显式收集；扩展缺失时
                                      # 派发头自动降级纯 Python（缺隐藏导入只告警不中断打包），
                                      # 但带 Rust 工具链的打包环境（CI rust-ext）必须产出扩展包。

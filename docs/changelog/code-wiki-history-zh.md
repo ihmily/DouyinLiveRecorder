@@ -10,6 +10,12 @@
 
 | 版本条目 | 日期 |
 | --- | --- |
+| v4.9.0 (2026-12-08) — CI 发布/打包 job 的 `.[build]` 安装加自证：两处安装步注释写明「不退回裸 `pip install .`」，各增 `python -m maturin --version` 步；新增 `tests/test_ci_build_extra.py` 4 条锁（版本区间同源 / 显式安装 / 自证步 / 禁裸安装，变异验证×1） | 2026-12-08 |
+| v4.9.0 (2026-12-08) — `[build]` extra 显式列入 maturin>=1.9,<2.0（与 `[build-system] requires` 同源），`pip install -e ".[build]"` 一次装齐 PyInstaller + 构建后端；uv.lock / egg-info 重生成 | 2026-12-08 |
+| v4.9.0 (2026-12-08) — 构建流程补全：本地安装 maturin 1.16.0（`maturin develop --release` 打通），AGENTS 构建命令与 build-details 补「Rust 扩展本地构建」小节（版本联动 / Windows cargo test PATH / cargo 兜底） | 2026-12-08 |
+| v4.9.0 (2026-12-08) — Rust 扩展版本对齐：`rust/Cargo.toml` 4.8.0 → 4.9.0 并重编译 `src/_dlr_core.pyd`，`core_version()` 与 pyproject 同值；`cargo test` 5 条 + 差分锁 1006 条通过 | 2026-12-08 |
+| v4.9.0 (2026-12-08) — JS 执行引擎统一为 exejs：删除 `src/spider.py` / `src/utils.py` 的 PyExecJS 回退分支与 `typings/execjs/` 存根，`ProgramError` 继续对外并映射 `ExejsProgramError`；egg-info / uv.lock 重生成后不再携带 PyExecJS | 2026-12-08 |
+| v4.9.0 (2026-12-08) — 抖音 `web_rid` 取段改按 `urlsplit().path`（`extract_douyin_web_rid`）：补 `www.douyin.com/root/live/<id>` 网页分享形态，原实现会把整串 URL 当房间号；短链/主页/空房间键分别返回空串 | 2026-12-08 |
 | v4.9.0 (2026-12-08) — 直播链接识别口径统一：准入由 host 精确相等改为 DNS 标签边界 + 祖域条目；配置行 URL 文本清洗、短链长度阈值放宽、抖音接口分支改按 host+path、Shopee 地区站补分派 | 2026-12-08 |
 | v4.8.0 (2026-12-06) — 上游漂移自动跟进：node 在声明主版本内选最新 LTS，ffmpeg linux 月末解析改「最高稳定代次」；无需人工改钉定表即可适配官网新版本/新哈希，静态表退为离线回退基线 | 2026-12-06 |
 | v4.8.0 (2026-12-06) — 运行时钉定随上游 node v26.14.0 重钉 + 在线清单签名判据从单钥扩为官方 8 把发布钥匙集合；ffmpeg 三平台同批抬到 9.1（BtbN 月末标签改发 9.1 令旧 glob 静默失效） | 2026-12-06 |
@@ -6444,3 +6450,52 @@ black 全仓 134 文件全绿、isort 全绿、`check_annotations` 全通过、`
 - **回归锁**：`tests/test_platform_dispatch.py` 新增 5 组用例——准入样本必须命中**恰好一个** resolver、仿冒域（`evilweibo.com` / `youtube.com.evil.com` / `live.shopee.evil.com`）既不进准入也不进分派、`_platform_host_admitted` 的标签边界正反例、`_clean_url_text` 五形态、`_url_line_is_noise` 短链与空行、`_douyin_needs_app_api` 查询参数不参与判定。变异验证：把 `live.shopee.evil.com` 判据改回 `startswith` 后新用例当场转红，随后按原字节还原。
 - **真机验证（真实 URL，2026-12-08）**：`https://live.bilibili.com/6` → `B站直播` / anchor=`哔哩哔哩英雄联盟赛事` / `is_live=True` / `record_url` 非空；`https://www.huya.com/660000` → `虎牙直播` / anchor=`虎牙英雄联盟赛事` / `is_live=True` / `record_url` 非空。两条均走完整 `_resolve_platform_stream`（解析 + 选源），证明主链路零回归。新增准入形态（`youtube.com` / `m.youtube.com` / `twitch.tv` / `www.weibo.com` / Shopee 地区站）为路由级验证（命中唯一 resolver），未跑活房间录制：YouTube / Twitch 需海外活房间，`SKIP(无可用海外活房间)`，交回用户有活房间时补跑。
 - **门禁与残留**：`ruff format --check` / `ruff check --select E9,F821,F811,I` / `ty check` / `mypy`（win32 + linux 双跑，249 文件）/ `check_annotations.py` / `check_version.py` 全绿；全量 pytest **5899 passed / 16 skipped / 11 failed**，11 条均为改动前既有失败（8 条 `test_ci_retry_action` 因本机 WSL 无发行版、1 条 Rust 扩展 `core_version()` 4.8.0 与 `pyproject.toml` 4.9.0 未同批重建、2 条 `egg-info` / `uv.lock` 版本未重建），与本轮改动无关。
+
+## 2026-12-08 — 抖音 web_rid 取段改按 path：补 www.douyin.com/root/live/<id> 网页分享形态（v4.9.0 周期内）
+
+- **缺口**：`get_douyin_web_stream_data` 用 `url.split("?")[0].rstrip("/").split("live.douyin.com/")[-1]` 取 web_rid。`www.douyin.com/root/live/<id>` 不含该子串 → 取到**整串 URL**，实测拼进请求后变成 `web_rid=https%3A%2F%2Fwww.douyin.com%2Froot%2Flive%2F745964462470`，接口必错、每轮「获取失败重试」；`get_douyin_app_stream_data` 的同款子串判定同样漏判，会落到短链分支去探测。
+- **修法**：新增 `spider.extract_douyin_web_rid()`（按 `urlsplit().path` 取末段），支持 `live.douyin.com/<id>`、`/live/<id>`、`www.douyin.com/root/live/<id>`、`www.douyin.com/live/<id>`、尾斜杠 / query / fragment；`v.douyin.com` 短链、`/user/`、`/share/` 与只有页面段的形态（`…/root/live`、`…/live`）一律返回空串。web 侧取不到房间键时显式抛错（URL 先过 `mask_credentials`），不再把整串 URL 送进接口；app 侧改用同一判定，并保住「host 是直播间域但无房间键时仍交网页端」的既有行为（不落到短链分支白发探测）。
+- **回归锁**：`tests/test_douyin_url_resolution.py` 新增 `TestExtractDouyinWebRid`（9 条正例 + 9 条反例参数化、root/live 端到端接口断言、缺房间键时 `async_req` 零调用）与 app 侧 2 条委托用例；`tests/test_platform_dispatch.py` 的抖音分支用例补 `root/live` 与 `/live/<id>` 两条 web 分支断言。变异验证：web 侧改回旧表达式后 `test_root_live_url_calls_web_enter_with_room_id`、`test_missing_room_key_raises_instead_of_querying_api` 当场转红（错误读数即 `web_rid=https%3A%2F%2F…`），随后按原字节还原。
+- **真机验证（真实 URL，2026-12-08）**：`https://www.douyin.com/root/live/745964462470` 与 `https://live.douyin.com/745964462470` 均返回 `anchor_name=喜剧电影笑不停`、`status=4`（未开播），两侧 rid 同为 `745964462470` —— 证明房间键提取正确、接口真实下发房间数据（开播与否由 status 表达，不在本改动范围）。
+- **门禁**：ruff format/check、mypy（249 files）、check_annotations 全绿；本批相关用例 41 + 186 + 197 全过。`ty check` 报 4 条 `import-not-found: execjs`，根因是并发会话把 PyExecJS 从 pyproject.toml / requirements.txt 摘除并卸载（`.venv` 已无 `execjs` 模块），属环境漂移、与本改动无关。
+
+## 2026-12-08 — JS 执行引擎统一为 exejs：删除 PyExecJS 回退分支与类型存根（v4.9.0 周期内）
+
+- **背景**：PyExecJS 已停止维护，并发会话把 `PyExecJS>=1.5.1` 从 `pyproject.toml` / `requirements.txt` 摘除并从 `.venv` 卸载；但 `src/spider.py`、`src/utils.py` 仍保留「exejs 优先、ImportError 回退 PyExecJS」的分支，`typings/execjs/` 12 份存根与 egg-info 的 `PyExecJS>=1.5.1` 也还在。`ty check` 因此报 4 条 `import-not-found: execjs`。
+- **代码**：两处模块级导入改为单一 `import exejs`，`ProgramError` 名字保持不变（对外契约名，调用方与测试按此捕获），值映射为 `exejs.ExejsProgramError`；`src/utils.py` 的调用点改 `exejs.compile(source)`。缺失回退分支的后果写进注释：缺包从「运行到某平台签名时才失败（被各家 except 吞成解析失败）」提前为启动期 `ModuleNotFoundError`。
+- **类型存根**：`exejs` 1.0.1 自带 `py.typed`，`typings/execjs/` 12 份 `.pyi` 全量删除；`pyrightconfig.json` 未设 `stubPath`、`typings` 本就在三套静态检查的 exclude 内，删除不影响门禁。
+- **配套文档**：`CODE_WIKI.md` / `CODE_WIKI_EN.md` 的模块表与依赖表由「exejs 优先 / PyExecJS 回退」改为「exejs 唯一引擎」，`ProgramError` 条目改注来源；README 双语 Q&A 的 `"execjs" 相关错误` 改 `"exejs"`；`ci.yml` 注释与 `docs/agent-reference/project-structure.md` 的 typings 目录说明同步；`build_exe.py` 隐藏导入注释去掉「try/except 条件导入」的说法（条目保留，防打包漏项）。
+- **元数据**：`scripts/sync_metadata.py` 重生成 `uv.lock` 与 `DouyinLiveRecorder.egg-info`（版本 4.9.0 + 依赖集去 PyExecJS），`tests/test_regression_gates.py` 两条元数据锁由红转绿。
+- **回归锁**：`tests/test_utils.py` 新增 3 条 —— 两份源码 AST 静态锁（必须 `import exejs`、不得再出现 `import execjs`）、`utils.ProgramError is exejs.ExejsProgramError` 与 `spider` 侧同值断言。
+- **验证**：`ruff format --check`（250 files）/ `ruff check` / `mypy`（249 files）/ `ty check` / `check_annotations.py` 全绿；JS 签名真机冒烟——`utils.run_js_async(src/javascript/x-bogus.js, "sign", ...)` 返回 28 字符 X-Bogus（exejs 真实起 node 子进程）；全量 pytest **5923 passed / 16 skipped / 9 failed**，9 条均为既有环境性失败（8 条 `test_ci_retry_action` 因本机 WSL 无发行版；1 条 Rust 扩展 `core_version()` 仍为 4.8.0，需重编译扩展才能与 pyproject 4.9.0 对齐），与本改动无关。
+
+## 2026-12-08 — Rust 扩展版本对齐：Cargo.toml 4.9.0 + 重编译 src/_dlr_core.pyd（v4.9.0 周期内）
+
+- **缺口**：上一轮把 `pyproject.toml` 提到 4.9.0 后没同步 Rust 侧 —— `rust/Cargo.toml` 仍是 4.8.0，`core_version()` 取 `env!("CARGO_PKG_VERSION")`（编译期烘焙），故 `tests/test_differential_rust_core.py::test_differential_core_version_matches_project` 恒红（`'4.8.0' == '4.9.0'`）。
+- **构建方式**：本机无 maturin（venv 未装、PATH 也无），改用 cargo 直接产 cdylib 再落盘，与 maturin 产物等价（`--features pyo3/extension-module` 与 `pyproject [tool.maturin] features` 同值）：`cargo build --manifest-path rust/Cargo.toml --release --features pyo3/extension-module` → 复制 `rust/target/release/douyin_live_recorder_core.dll` 为 `src/_dlr_core.pyd`。`rust/Cargo.lock` 随版本号自动更新。该 .pyd 被 gitignore 忽略，属本地构建产物。
+- **验证**：`core_version()` = 4.9.0，导出函数 8 个与 `src/_dlr_core.pyi` 逐项对齐；`cargo test` 5 passed（Windows 上须把 `sys.base_prefix` 加进 PATH，否则测试 exe 找不到 python3xx.dll，报 0xc0000135 —— CI 在 Linux 无此问题）；`pytest tests/test_differential_rust_core.py` **1006 passed**（Python/Rust 双实现逐函数等价）。
+- **全量回归**：**5927 passed / 16 skipped / 8 failed**；8 条全为 `test_ci_retry_action`（本机 WSL 无发行版，bash 起不来），不再是代码问题。相较重编译前的 9 条失败，消失的正是那条 Rust 版本锁。
+
+## 2026-12-08 — 构建流程补全：本地安装 maturin 1.16.0 并文档化 Rust 扩展构建（v4.9.0 周期内）
+
+- **缺口**：Rust 扩展是 abi3 PyO3 模块，构建后端为 maturin，但本机 venv 与 PATH 都没有 maturin，`AGENTS.md`「构建命令」与 `build-details.md` 也从没写过本地怎么编译 —— 上一轮只能退回 `cargo build + 复制 dll` 的土办法。
+- **安装**：`uv pip install maturin` 卡在 10 MiB 轮子下载（进程空转、日志为空、被打到后台）；改用 `pip install --no-deps --no-input "maturin>=1.9,<2.0"` 走缓存成功，装得 **maturin 1.16.0**（满足 `[build-system] requires`）。`--no-deps` 保证不触碰既有包的解析面。
+- **流水线自证**：`VIRTUAL_ENV=.venv maturin develop --release` 产出 `douyinliverecorder-4.9.0-cp314-abi3-win_amd64.whl` 并装回 editable；`src/_dlr_core.pyd` 更新（与 cargo 直编产物同尺寸 1,977,856 字节）、`core_version()` = 4.9.0、`importlib.metadata.version("DouyinLiveRecorder")` = 4.9.0；`main` 导入正常（banner v4.9.0）；差分锁 1006 passed；PySide6 / httpx / starlette / protobuf / exejs 版本未被改动。
+- **文档**：`AGENTS.md`「构建命令」补两行（`pip install "maturin>=1.9,<2"` 与 `maturin develop --release`，注明产物 .pyd 已 gitignore）；`.agents/skills/dlr-dev-playbook/references/build-details.md` 新增「Rust 扩展本地构建（maturin）」小节，登记三条实测坑：① `core_version()` 是编译期烘焙值，改 pyproject 版本必须同步 `rust/Cargo.toml` 并重编译；② Windows `cargo test` 需把 `sys.base_prefix` 加进 PATH，否则 `0xc0000135`；③ 无 maturin 时的等价 cargo 兜底命令。
+- **验证**：`check_skill_agents_consistency.py`、`check_version.py`、`check_annotations.py` 全绿；`test_agent_hook_guard.py` / `test_regression_gates.py` / `test_pyright_config_parity.py` 共 111 passed（AGENTS.md 被多处文本锁解析，改完必须复跑）。
+
+## 2026-12-08 — pyproject `[build]` extra 显式列入 maturin（v4.9.0 周期内）
+
+- **动机**：maturin 此前只出现在 `[build-system] requires`，本地要编 Rust 扩展得自己去装（上一轮还因 uv 下载卡住退回 pip）。把它同时列进 `[build]` extra 后，`pip install -e ".[build]"` 可一次装齐 PyInstaller + maturin，且两处版本约束同源（均 `>=1.9,<2.0`），避免本地装到 2.x 才发现与后端要求不符。
+- **改动**：`pyproject.toml [project.optional-dependencies].build` 增加 `maturin>=1.9,<2.0`（附注说明它是构建后端、不进运行期清单）；`scripts/sync_metadata.py` 重生成 uv.lock 与 egg-info。
+- **证据**：`importlib.metadata.requires('DouyinLiveRecorder')` 现含 `maturin<2.0,>=1.9; extra == "build"` 与 `pyinstaller>=6.10.0; extra == "build"`；已装 maturin 1.16.0 满足该约束；`pip install --dry-run -e ".[build]"` 解析通过（maturin 记作已满足，仅列出 pyinstaller 及其依赖）。
+- **文档**：`AGENTS.md`「依赖管理」的 `.[build]` 描述改为「PyInstaller + maturin 构建后端」，构建命令块注明可用 `.[build]` 一次装齐；`build-details.md` 的「前置」同步。
+- **验证**：`tests/test_regression_gates.py`（运行时依赖集合比对不受 extras 影响）、`test_scripts_error_paths.py`、`test_agent_hook_guard.py` 共 **152 passed**；`sync_metadata.py` 自校验 OK。
+
+## 2026-12-08 — CI 发布/打包 job 显式使用 `.[build]` 并加自证步（v4.9.0 周期内）
+
+- **现状核对**：两处发布路径本来就用 `pip install ".[build]"`（`build-release.yml` 的多平台发布 job、`ci.yml` 的打包冒烟 job），此前 `[build]` 只含 PyInstaller，maturin 仅存在于 `[build-system] requires` —— 即发布环境的 maturin 版本实际由**构建隔离隐式解析**决定，装完也无任何断言。本轮把 maturin 列入 `[build]` 后，这两行才真正覆盖构建后端。
+- **workflow 改动**：两处安装步的注释改写为「显式装 `.[build]` 而非只 `pip install .`」的理由（版本与 `[build-system]` 同源、可核对）；各新增一步 `python -m maturin --version` 自证，缺后端即当场红，而不是等到产物缺 `src._dlr_core` 才暴露。用 `python -m` 而非裸命令，跨 pwsh/bash 与 PATH 稳定。
+- **回归锁**：新增 `tests/test_ci_build_extra.py` 4 条 —— ① `[build]` 与 `[build-system]` 的 maturin 版本区间逐字相同；② 两条打包 workflow 必须出现 `pip install ".[build]"`（**按非注释行判**，注释里出现该串不算）；③ 必须出现 `python -m maturin --version` 自证步；④ 任何 workflow 不得出现裸 `pip install .` / `-e .`（`--no-deps .` 的 rust-ext job 是刻意无依赖安装，按判据放行）。
+- **变异验证**：把 `ci.yml` 的安装行改回 `pip install .` 后，②④ 两条当场转红并给出具体行号，随后按原字节还原。首版 ② 用整文件文本匹配曾被自身注释误判为「已安装」，改为剥注释后再判 —— 变异复跑确认修正有效。
+- **验证**：两条 workflow 经 PyYAML 解析通过（ci.yml 11 jobs / build-release.yml 5 jobs）；`tests/test_ci_build_extra.py` + `test_ci_pytest_env_parity` + `test_ci_frontend_registration` + `test_test_hygiene` + `test_regression_gates` 共 **700 passed**；`ruff format --check`（251 files）/ `ruff check` / `mypy`（250 files）/ `ty check` 全绿。

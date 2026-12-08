@@ -1283,17 +1283,17 @@ class TestDecodeErrorsNeverEscape:
             seen.append(source)
             return "compiled-marker"
 
-        # execjs 是共享模块本体，不得就地改属性（AGENTS 测试约定）→ 浅拷贝 shim 只落进被测模块命名空间
-        shim = SimpleNamespace(**{**vars(utils_module.execjs), "compile": _fake_compile})
-        monkeypatch.setattr(utils_module, "execjs", shim)
+        # exejs 是共享模块本体，不得就地改属性（AGENTS 测试约定）→ 浅拷贝 shim 只落进被测模块命名空间
+        shim = SimpleNamespace(**{**vars(utils_module.exejs), "compile": _fake_compile})
+        monkeypatch.setattr(utils_module, "exejs", shim)
         try:
             result = utils_module.get_compiled_js(str(script))
         except UnicodeDecodeError as e:  # pragma: no cover - 期望走不到
             pytest.fail(f"get_compiled_js 让 UnicodeDecodeError 穿透: {e}")
         assert result == "compiled-marker"
-        assert len(seen) == 1, "execjs.compile 应只被调用一次（缓存未被打穿）"
-        assert "\ufffd" in seen[0], "坏字节没有被 errors='replace' 兜住（或压根没把源码交给 execjs）"
-        assert "var token" in seen[0], "解码结果被整段丢掉：execjs 拿到的不该是空串"
+        assert len(seen) == 1, "exejs.compile 应只被调用一次（缓存未被打穿）"
+        assert "\ufffd" in seen[0], "坏字节没有被 errors='replace' 兜住（或压根没把源码交给 exejs）"
+        assert "var token" in seen[0], "解码结果被整段丢掉：exejs 拿到的不该是空串"
 
     @pytest.mark.asyncio
     async def test_node_stdout_with_non_utf8_bytes_does_not_raise(
@@ -1379,3 +1379,31 @@ class TestCrossOriginCredentialKeys:
     )
     def test_plain_header_names_are_not_stripped(self, name: str) -> None:
         assert utils_module.is_credential_key(name) is False
+
+
+# JS 执行引擎唯一性锁：2026-12-08 起 PyExecJS 从依赖清单摘除（停止维护），两份模块级导入
+# 都必须是「只有 exejs」这一条路径。撤回成 try/except 回退会让「缺包」从启动期
+# ModuleNotFoundError 变成某个平台签名时的运行期失败（被各家 except 吞成「解析失败」），
+# 归因成本极高，故用静态锁 + 运行期身份锁双向钉住。
+_JS_ENGINE_MODULES = ("src/utils.py", "src/spider.py")
+
+
+@pytest.mark.parametrize("rel_path", _JS_ENGINE_MODULES)
+def test_js_engine_source_has_no_execjs_fallback(rel_path: str) -> None:
+    tree = ast.parse((Path(__file__).resolve().parent.parent / rel_path).read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+    assert "exejs" in imported, f"{rel_path} 未显式导入 exejs"
+    assert "execjs" not in imported, f"{rel_path} 仍导入已摘除的 PyExecJS（{rel_path}）"
+
+
+def test_program_error_maps_to_exejs_exception() -> None:
+    # ProgramError 是对外契约名（调用方/测试按此名捕获），实现必须指向 exejs 的异常类型
+    import src.spider as spider_module
+
+    assert utils_module.ProgramError is utils_module.exejs.ExejsProgramError
+    assert spider_module.ProgramError is spider_module.exejs.ExejsProgramError

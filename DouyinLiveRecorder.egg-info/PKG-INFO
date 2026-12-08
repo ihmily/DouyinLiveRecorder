@@ -1,6 +1,6 @@
 Metadata-Version: 2.4
 Name: DouyinLiveRecorder
-Version: 4.8.0
+Version: 4.9.0
 Summary: 支持抖音、TikTok、YouTube、快手等51个平台的直播录制工具，支持循环录制、多人录制、消息推送
 Author-email: y123ao6 <zmzx0690@agent.qq.com>
 License: MIT
@@ -38,7 +38,6 @@ Requires-Dist: httpx[http2]>=0.28.1
 Requires-Dist: h2>=4.4.1
 Requires-Dist: socksio>=1.0.0
 Requires-Dist: exejs>=1.0.1
-Requires-Dist: PyExecJS>=1.5.1
 Requires-Dist: PySide6>=6.12.0
 Requires-Dist: starlette>=1.3.1
 Requires-Dist: uvicorn[standard]>=0.51.0
@@ -58,6 +57,7 @@ Provides-Extra: gui
 Requires-Dist: PySide6>=6.12.0; extra == "gui"
 Provides-Extra: build
 Requires-Dist: pyinstaller>=6.10.0; extra == "build"
+Requires-Dist: maturin<2.0,>=1.9; extra == "build"
 Dynamic: license-file
 
 ![video_spider](https://socialify.git.ci/y123ao6/DouyinLiveRecorder/image?font=Inter&forks=1&language=1&owner=1&pattern=Circuit%20Board&stargazers=1&theme=Light)
@@ -67,9 +67,9 @@ Dynamic: license-file
 ## 💡 简介
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Python Version](https://img.shields.io/badge/python-v3.14%2B-blue?logo=python)](https://www.python.org/downloads/)
-[![Node.js Version](https://img.shields.io/badge/node.js-LTS_v24%2B-blue?logo=node.js)](https://nodejs.org/en/download)
-[![FFmpeg Version](https://img.shields.io/badge/ffmpeg-v9.0%2B-blue?logo=ffmpeg)](https://www.ffmpeg.org/download.html)
+[![Python Version](https://img.shields.io/badge/python-v3.14%2B%7Cv3.15%2B-blue?logo=python)](https://www.python.org/downloads/)
+[![Node.js Version](https://img.shields.io/badge/node.js-LTS_v24%2B%7CLTS_V26%2B-blue?logo=node.js)](https://nodejs.org/en/download)
+[![FFmpeg Version](https://img.shields.io/badge/ffmpeg-v9.1%2B-blue?logo=ffmpeg)](https://www.ffmpeg.org/download.html)
 [![Docker Version](https://img.shields.io/badge/docker-v20.10%2B-blue?logo=docker)](https://docs.docker.com/get-docker/)
 [![Supported Platforms](https://img.shields.io/badge/platforms-Windows%7CLinux%7CmacOS-blue)](https://github.com/y123ao6/DouyinLiveRecorder)
 [![GitHub issues](https://img.shields.io/github/issues/y123ao6/DouyinLiveRecorder)](https://github.com/y123ao6/DouyinLiveRecorder/issues)
@@ -77,7 +77,7 @@ Dynamic: license-file
 [![Downloads](https://img.shields.io/github/downloads/y123ao6/DouyinLiveRecorder/total)](https://github.com/y123ao6/DouyinLiveRecorder/releases/latest)
 [![Stars](https://img.shields.io/github/stars/y123ao6/DouyinLiveRecorder)](https://github.com/y123ao6/DouyinLiveRecorder/stargazers)
 
-一款**简易**的可循环值守的直播录制工具，基于 FFmpeg 实现多平台直播源录制，支持自定义配置录制以及直播状态推送。
+一款简易的可循环值守的直播录制工具，基于 FFmpeg 实现多平台直播源录制，支持自定义配置录制以及直播状态推送。
 
 上游项目：[ihmily/DouyinLiveRecorder](https://github.com/ihmily/DouyinLiveRecorder)
 
@@ -112,10 +112,9 @@ Dynamic: license-file
    | --- | --- |
    | Windows x64 | `DouyinLiveRecorder-v<版本>-windows-amd64-lite.zip` / `-full.zip` |
    | Linux x86_64 | `DouyinLiveRecorder-v<版本>-linux-x86_64-lite.zip` / `-full.zip` |
-   | **Linux arm64** | `DouyinLiveRecorder-v<版本>-linux-aarch64-lite.zip` / `-full.zip` |
+   | Linux aarch64 | `DouyinLiveRecorder-v<版本>-linux-aarch64-lite.zip` / `-full.zip` |
    | macOS（Apple Silicon） | `DouyinLiveRecorder-v<版本>-macos-arm64-lite.zip` / `-full.zip` |
 
-   > Linux arm64 的架构段写作 **`aarch64`**——那是 `platform.machine().lower()` 在该架构上的实际取值，
    > Linux 上 lite 包的自动获取顺序是 `yum` → `apt` → 官方月末构建直下（后者按 GitHub 公布的 asset digest 校验，需 `api.github.com` 可达；全链路都失败时才会提示手动安装）。
 2. 解压后，在 `config` 文件夹内的 `URL_config.ini` 中添加直播间地址
 3. 运行 `DouyinLiveRecorder.exe` 开始录制
@@ -129,6 +128,8 @@ cd DouyinLiveRecorder
 
 # 安装依赖（推荐使用 uv）
 uv sync
+# uv sync 按仓库内 uv.lock 精确解析并创建 .venv；该锁文件随仓库分发、与 pyproject.toml 对齐。
+# CI 与容器镜像走 pip + requirements.txt（按下限解析）、不消费 uv.lock，两条路径可能落到不同版本。
 
 # 或者使用 pip
 pip install -r requirements.txt
@@ -184,11 +185,6 @@ Windows 版会在启动时自动从官方源 gyan.dev 下载 ffmpeg——**这�
 也可以改用系统级安装（`winget install Gyan.FFmpeg`、Chocolatey，或任何你信任的构建）把它装进
 系统 `PATH`——程序同样按 `PATH` 查找，两种放法等效。
 
-**报错是 SHA256 基线校验被拒时**（日志会写出「请删除 …`_ffmpeg_official*.zip.sha256`… 后重试」）：
-删除**程序目录**下匹配 `_ffmpeg_official*.zip.sha256` 的旁路文件，再重启程序。该文件记录的是首次
-下载时核对到的摘要，而 gyan.dev 的下载链接是滚动地址——上游发布新构建后旧基线必然失配，删掉它等于
-让程序按新构建重新记账。（其校验强度等同于该目录的写权限，不是独立的信任根，故不能替代官方摘要文档。）
-
 > 适用范围：**full 版**发布包已内置 ffmpeg，一般无需任何安装；**lite 版**与单文件版不含，需自动安装
 > 或按上文手动安装。macOS 走 Homebrew；Linux 依次为 `yum` → `apt` → 官方月末构建直下（按 `api.github.com`
 > 公布的 asset digest 校验，需该域名可达）；三条都失败时按各自发行版方式手动安装。
@@ -228,7 +224,7 @@ DouyinLiveRecorder/
 │   ├── 弹幕：base · collector · danmaku_monitor · srt_writer · ws_client · platforms/ · proto/
 │   └── javascript/             # 5 个签名脚本
 ├── web/                        # index.html · app.js · motion.js · style.css
-├── i18n/                       # zh_CN po/mo（1206 键 + 头部 = 1207 条）· en_US.json · en_GB.json · zh_TW.yaml
+├── i18n/                       # zh_CN po/mo（913 键 + 头部 = 914 条）· en_US.json · en_GB.json · zh_TW.yaml
 ├── typings/                    # 第三方类型存根
 ├── downloads/ · logs/ · backup_config/  # 运行时产物（git 忽略）
 ├── scripts/                    # run_gates · check_* · compile_po · sync_metadata · smoke_test · sync_version
@@ -237,6 +233,7 @@ DouyinLiveRecorder/
 ├── main.py / gui.py / web.py   # CLI / GUI / Web 三个入口
 ├── i18n.py · msg_push.py · build_exe.py
 ├── requirements.txt · pyproject.toml · uv.lock
+├── rust/                       # PyO3 扩展 src._dlr_core（Cargo.toml + rust-toolchain.toml + src/）
 ├── Dockerfile · docker-compose.yaml · .dockerignore · .gitignore · .gitattributes
 ├── index.html · StopRecording.vbs
 └── README.md · README_EN.md · CODE_WIKI.md · CODE_WIKI_EN.md · AGENTS.md
@@ -572,7 +569,7 @@ python web.py
 启动后浏览器访问 `http://localhost:8000`。
 
 功能：
-- **仪表盘**：实时查看监测/录制数、错误数、磁盘剩余、录制中列表、日志流（SSE 推送）
+- **仪表盘**：实时查看监测/录制数、错误数、磁盘剩余、录制中列表、日志（定时轮询刷新）
 - **直播间管理**：在线增删改查直播间地址、启用/禁用（自动热加载到录制主循环）
 - **配置编辑**：在线编辑 config.ini 各项（录制设置/推送/Cookie 等），敏感配置项脱敏
 - **文件浏览**：浏览 downloads 目录并下载录制文件
@@ -592,7 +589,7 @@ python web.py
 | `/api/config` | GET/PUT | 读取 / 修改配置 |
 | `/api/language` | GET/PUT | 查询 / 切换界面语言 |
 | `/api/files`、`/api/files/download` | GET | 录制文件浏览与下载 |
-| `/api/logs`、`/api/logs/stream` | GET | 日志查询 / SSE 实时推送 |
+| `/api/logs` | GET | 查询最近 N 行日志 |
 | `/api/danmaku` | GET | 弹幕监控快照 |
 
 Web 模式与命令行模式共用同一录制引擎与配置文件，直播间地址的增删改会自动被录制主循环热加载。
@@ -817,6 +814,7 @@ ports:
 ```bash
 # 使用 uv（推荐）
 uv sync --dev
+# --dev 在 uv.lock 的锁定面上追加 dev 依赖组，不会绕过锁文件重新解析。
 
 # 或使用 pip
 pip install -r requirements.txt
@@ -915,7 +913,7 @@ brew install ffmpeg
 ffmpeg」三条同时成立时，程序**优先使用系统那份**（例如 `brew install ffmpeg` 装上的原生
 arm64 构建），不再把包内 `ffmpeg/` 目录前置到 `PATH`；其余情况（Intel Mac、Windows、Linux、
 系统里没有 ffmpeg、或 PATH 上探到的其实就是包内那一份）维持原样，仍使用包内那份。
-单文件版脚本 `douyin_live_recorder_standalone.py` 采用同一判据，只是表现为「`find_ffmpeg()` 直接
+单文件版脚本 `scripts/douyin_live_recorder_standalone.py` 采用同一判据，只是表现为「`find_ffmpeg()` 直接
 返回系统那份的路径」而不是调整 `PATH`。
 
 确认当前生效的是哪一份：
@@ -932,7 +930,7 @@ which ffmpeg              # 指向包内 ffmpeg/ 目录 = 用的是包内那份
 > Docker 镜像不受此策略影响：镜像内的 ffmpeg 由 apt 安装，Apple Silicon 上按本机架构构建/运行
 > Linux arm64 容器，本来就是原生执行。
 
-**Q: 提示 "缺少 Node.js" 或 "execjs" 相关错误**
+**Q: 提示 "缺少 Node.js" 或 "exejs" 相关错误**
 
 ```bash
 # Ubuntu/Debian
@@ -1037,30 +1035,9 @@ brew install node
 - **门禁读数**：`run_gates.py` 由 10/10 升至 11/11 全绿；全量 pytest 4847 passed / 16 skipped / 0 警告（宿主 `NO_PROXY` 原样，2026-11-07）与 5859 passed / 16 skipped（2026-12-02，仅 `tests/test_ci_retry_action.py` 8 条宿主环境失败）；覆盖率 84.63% → 快照 84.69%（67 模块全达标）；mypy 双平台 247 文件零问题、basedpyright 0/0/0、`ty check` All checks passed。
 - **真机 / 端到端**：真网增量覆盖客户端构造、代理解析与选源探针（`pypi.org` 200 / HTTP/2、公共 HLS 测试流 PASS）；GUI Qt 两个测试文件 65 passed；本轮不改 ffmpeg 参数与平台解析，直播间 ffmpeg 拉流录制无增量项。
 
-### v4.7.0 (2026-11-01) — 发布链钉定全面动态化（node GPG 验签 adopt / ffmpeg 三槽当日官方清单与月末标签解析）/ 运行时钉定随 node v26.13.0 重钉 / 发布构建 Linux GUI 冒烟缺装 Qt 运行库修复 / 发布目录凭据校验误报根治（SEV-2213）/ setuptools 构建下限 84.1.0 与 brotli 下限 1.2.1 安全抬升 / CI Linux 平台敏感用例转平台无关与 POSIX 优雅停止标记补置
-
-> 完整条目（发布链与构建 / 修复的问题 / 依赖变更 / 测试与验证四节正文）已逐字迁入 [归档卷](docs/changelog/release-notes-history-zh.md)（迁入：v4.7.0）。
-
-### v4.6.0 (2026-10-18 ~ 2026-10-31) — 彻底移除 tkinter 技术栈（PySide6 成为唯一窗口实现）/ 统一 ICO 图标支持（GUI 托盘 / Web 托盘与页面 / 打包产物）/ Web 系统托盘迁 PySide6 与 GUI 日志自适应折行 / 五轮全仓代码审查整改（SSRF 逐跳复检、危险配置键、出站读取上限）/ 行尾钉定与回归锁测试去日期化 / 元数据对账与 CI 工具抬版 / 全仓注释级精简
-
-> 完整条目见 [归档卷](docs/changelog/release-notes-history-zh.md)（迁入：v4.6.0）。
-
-### v4.5.0 (2026-10-02 ~ 2026-10-17) — GUI 窗口层迁移 PySide6（Qt6）与界面现代化阶段4~6 收尾 / 移动端与短链平台接入（b23.tv / m.douyu.com / hy.fan / 小红书四类归一）/ Linux arm64 ffmpeg 与 GHCR 多架构镜像 / 启动期字节码缓存清理与发布链在线来源层 / config.ini 重复键容错读取层与 i18n 三批机检 / 全工作区代码审查与两轮元数据对账
-
-> 完整条目见 [归档卷](docs/changelog/release-notes-history-zh.md)（迁入：v4.5.0 / v4.4.0 / v4.3.0）。
-
-### v4.4.0 (2026-09-29 ~ 2026-10-01) — Web 面板 FastAPI → Starlette 迁移（移除 fastapi/pydantic，24 条路由契约逐字保留）/ Web 前端动效层与移动端适配 / GUI 主题层（阶段3）与长文案自适应折行根除 DPI 卡死 / 抖音原画 HEVC 房「无可用源」死锁根治与 h265 候选按保存格式放行 / 两轮全量代码审查与 P0 修复（standalone SSRF 三道防线、ffmpeg 命令日志脱敏等）/ i18n 盲区补录 / 依赖与文档多轮对账
-
-> 完整条目见 [归档卷](docs/changelog/release-notes-history-zh.md)（迁入：v4.5.0 / v4.4.0 / v4.3.0）。
-
-### v4.3.0 (2026-09-16 ~ 2026-09-27) — P0 修复 ffmpeg master 构建下录制 100% 失败（`-thread_queue_size` 被上游收窄为输出专属选项）/ 布尔配置解析口径统一（`true/false` 致 8 项配置静默失效、9 个海外平台无法录制）/ 两轮全量代码审查（62 + 106 项分级修复）/ 供应链加固（官方哈希优先 + GPG 验签 + 删除蓝奏云兜底）/ 发布链四处故障修复（**对外分发的 lite 包一度从未真正存在**）/ Apple Silicon 的 ffmpeg PATH 让位策略 / 日志房间关联字段与 `/health` 探活端点 / 构建产物体积 −21.6% / 覆盖率 73.28% → 82.03%（专项）与 83.91%（09-27 终态）
-
-> 完整条目见 [归档卷](docs/changelog/release-notes-history-zh.md)（迁入：v4.5.0 / v4.4.0 / v4.3.0）。
-
 ### 更早的更新日志（已归档）
 
-历史发布说明已逐字迁出至 [release-notes-history-zh.md](docs/changelog/release-notes-history-zh.md)：v4.0.0 ~ v4.0.9.4（17 条）于 2026-09-28 迁出，v4.2.0 / v4.1.0（2 条）于 2026-10-18 续迁，v4.5.0 / v4.4.0 / v4.3.0（3 条）于 2026-10-31 续迁，v4.6.0（1 条）于 2026-11-04 续迁；该卷按 `.workbuddy/docold` 基线回补了上一轮粗剪留下的行尾 `…` / 句中截断（口径见其卷首）。
-根文档保留当前版本 v4.8.0 的完整条目，以及 v4.7.0 及更早版本的概要与索引指针；v4.7.0 四节正文于 2026-12-03 续迁；完整历史见归档卷。
+历史发布说明已逐字迁出至 [release-notes-history-zh.md](docs/changelog/release-notes-history-zh.md)
 
 ## 💬 有问题或者需求可以向我提 Issue，欢迎 Star 与 Fork
 

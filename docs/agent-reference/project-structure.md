@@ -105,8 +105,7 @@
 ├── logs/                # 运行日志（streamget.log / PlayURL.log / danmaku_monitor.jsonl / web_console.log）
 ├── downloads/           # 录制产物（视频 .ts/.mp4/.flv 与弹幕 .srt）
 ├── backup_config/       # 配置自动备份（*.ini_<时间戳>）
-├── typings/             # 第三方库类型存根（2026-10-20 起只剩 execjs/ 一个目录）
-│   └── execjs/          # PyExecJS 类型存根（多个 .pyi）
+├── typings/             # [已移除 2026-12-08] 第三方库类型存根目录：PyExecJS 摘除后 exejs 自带 py.typed，目录随之删除
 │
 ├── .agents/             # 项目级 Skill 资产（**已入库**：.gitignore 以 .agents/* + !.agents/skills/ 反选，其余内容物仍忽略）
 │   └── skills/          # 7 个 Skill 目录：dlr-dev-playbook / dlr-domain-constraints（选源→录制→发布） / comment-refactor-at-scale（注释重构） / code-review-lifecycle（只读审查→整改） / runtime-security-response（Node/PHP 应急） / python-engineering / general-dev-toolkit（后两者非本仓约定）

@@ -71,9 +71,13 @@ dev = [
 gui = [
     "PySide6>=6.12.0",
 ]
-# 可执行文件打包（build_exe.py / CI 使用，非运行时依赖）
+# 可执行文件打包（build_exe.py / CI 使用，非运行时依赖）。
+# maturin 同时是 PEP 517 构建后端（[build-system] requires），构建隔离本会自行安装；此处显式列入
+# 是为了「本地要跑 maturin develop 编 Rust 扩展」时 `pip install -e ".[build]"` 一次装齐，
+# 且版本约束与 [build-system] 同源可比，避免本地装到 2.x 才发现与后端要求不符。
 build = [
     "pyinstaller>=6.10.0",
+    "maturin>=1.9,<2.0",
 ]
 
 [project.scripts]

@@ -91,7 +91,7 @@
 ## 依赖管理
 
 - **运行时依赖**: `pyproject.toml [project.dependencies]` 与 `requirements.txt` 保持同步。回归锁：`tests/test_regression_gates.py`。
-- **开发 / 构建 / GUI 依赖**: `pip install .[dev]`（pytest / pytest-asyncio / pytest-cov / ruff / ty / mypy / pre-commit）/`.[build]`（PyInstaller>=6.10.0）/`.[gui]`（PySide6 一条）；三者均不进运行时清单。
+- **开发 / 构建 / GUI 依赖**: `pip install .[dev]`（pytest / pytest-asyncio / pytest-cov / ruff / ty / mypy / pre-commit）/`.[build]`（PyInstaller>=6.10.0 + maturin>=1.9,<2.0 构建后端）/`.[gui]`（PySide6 一条）；三者均不进运行时清单。
 - **i18n 依赖**: PyYAML（zh_TW.yaml 加载；缺失时仅损失 YAML 格式）。
 - **GUI 包版本下限**: `PySide6>=6.12.0`（`requirements.txt`、`pyproject.toml` 运行时依赖与 `[gui]` 三处同值）。
 - **安全下限**: `starlette>=1.3.1`、`urllib3>=2.8.0`、`h2>=4.4.1`、`brotli>=1.2.1`。优先抬下限而非 `--ignore-vuln` 白名单。
@@ -125,6 +125,8 @@ POSIX: `find . -type f \( -name '*_tmp_*.py' -o -name 'tmp_*.py' -o -name 'mock_
 
 ```bash
 pip install -r requirements.txt
+pip install "maturin>=1.9,<2"    # Rust 扩展构建后端；也可直接 pip install -e ".[build]" 一次装齐
+maturin develop --release        # 编译并装回 .venv 的 src._dlr_core（改 rust/ 后必跑；产物 .pyd 已 gitignore）
 python build_exe.py              # 标准打包
 python build_exe.py --smoke      # 打包 + 冒烟测试
 python build_exe.py --no-zip     # 只打包不压缩

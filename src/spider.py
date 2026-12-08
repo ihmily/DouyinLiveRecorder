@@ -12,6 +12,11 @@ import uuid
 from operator import itemgetter
 from typing import Optional, cast
 
+# JS 执行引擎统一用 exejs（PyExecJS 的活跃维护继任者）。PyExecJS 已从依赖清单摘除并停止维护，
+# 故这里不再有「未安装则回退 PyExecJS」的条件导入：只剩一条路径，缺包即启动期
+# ModuleNotFoundError，而不是运行到某平台签名脚本时才炸（那种失败会被各家 except 吞成
+# 「解析失败」，极难归因）。
+import exejs
 import httpx
 
 import i18n
@@ -27,12 +32,12 @@ import i18n
 #     结构 {anchor_name, is_live, m3u8_url/flv_url/record_url/play_url_list, ...}；
 #     函数名即平台分发表（main.py 按平台名反射调用）。
 #   - 签名/加密：抖音 web/enter + HTML 回退、B站 WBI、斗鱼 websec、网易/PopkonTV
-#     AES-RSA，以及 LiveMe/嗨秀/咪咕的 JS 签名（execjs 调用 javascript/ 下脚本）。
+#     AES-RSA，以及 LiveMe/嗨秀/咪咕的 JS 签名（exejs 调用 javascript/ 下脚本）。
 # 与其它模块的关系：
 #   - main.py 按平台名分发调用本模块并驱动主循环；本模块只取地址。
 #   - stream_select.py 负责候选排序与可达性校验（探针退避、同 host 节流、HLS/FLV 优先级）；
 #     stream.py 消费地址并启动 ffmpeg 录制。
-#   - javascript/（JS_SCRIPT_PATH）下的签名脚本由 execjs 优先调用，失败统一转 ProgramError。
+#   - javascript/（JS_SCRIPT_PATH）下的签名脚本由 exejs 调用，失败统一转 ProgramError。
 # 设计约束：
 #   - 全部解析函数为 async，统一经 async_req（src/async_http）发请求，便于代理/超时/重试
 #     集中管理；不要在此直接 import httpx 发同步请求（弹幕等少数路径除外）。
@@ -51,14 +56,10 @@ import i18n
 # pyright: reportUnknownVariableType=none, reportUnknownParameterType=none, reportUnknownArgumentType=none, reportUnknownMemberType=none, reportUnknownLambdaType=none, reportMissingTypeArgument=none, reportMissingParameterType=none, reportIndexIssue=none, reportOperatorIssue=none, reportImplicitStringConcatenation=none, reportUnnecessaryIsInstance=none, reportUnusedCallResult=none, reportArgumentType=none, reportReturnType=none
 
 
-# 优先使用 exejs（PyExecJS 的活跃维护继任者），未安装时回退到 PyExecJS
-try:
-    import exejs as execjs
-
-    ProgramError = execjs.ExejsProgramError
-except ImportError:
-    import execjs  # type: ignore[no-redef]
-    from execjs import ProgramError  # type: ignore[no-redef]
+# JS 执行引擎 exejs 的导入见文件头（PyExecJS 回退分支已随其摘除一并删除）。
+# 对外沿用 ProgramError 这个名字：调用方与测试（如 tests/test_spider_fixes.py 的 sp.ProgramError）
+# 都按此名捕获，改名属破坏性变更；底层映射到 exejs 的 ExejsProgramError。
+ProgramError = exejs.ExejsProgramError
 
 from . import JS_SCRIPT_PATH, http_config, utils, web_config
 from .async_http import _build_hop_guard, async_req
@@ -694,6 +695,47 @@ def _extract_room_data_from_html(html_str: str) -> dict[str, object]:
         return {}
 
 
+# 抖音直播间地址的「房间键」提取（web/enter 的 web_rid）。web/enter 同时接受数字房间号与抖音号，
+# 故这里只负责从**路径**里取最后一段，不做纯数字校验。支持形态：
+#   live.douyin.com/<数字房间号>       live.douyin.com/<抖音号>
+#   live.douyin.com/<id>/（尾斜杠）     live.douyin.com/live/<id>
+#   www.douyin.com/root/live/<id>       www.douyin.com/live/<id>   （网页端分享形态）
+# 取不到返回空串，由调用方决定报错口径。必须按 urlsplit 的 path 取段：原实现用
+# `url.split("?")[0].split("live.douyin.com/")[-1]`，对 www.douyin.com/root/live/<id> 这类
+# 不含该子串的地址会把**整串 URL** 当成 web_rid（接口必错、每轮重试失败）。
+_DOUYIN_NON_ROOM_PATH_PREFIXES = ("/user/", "/share/")
+# 只有页面段、没有房间键的尾巴：…/root/live、…/live 取到的末段是页面名而非房间号
+_DOUYIN_NON_ROOM_TAILS = ("live", "root", "user", "share")
+
+
+# 取抖音链接的 host（小写）；畸形 URL（含控制字符/非法端口）回空串，调用方按「无法判定」处理。
+def _douyin_host(url: str) -> str:
+    try:
+        return (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def extract_douyin_web_rid(url: str) -> str:
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        # 畸形 authority（含控制字符/非法端口）：与 _stream_path_suffix 同口径按「取不到」处理
+        return ""
+    # 短链域名末段是短码而非房间键：必须跟随 302（get_sec_user_id）才能拿到房间号
+    host = (parts.hostname or "").lower()
+    if host == "v.douyin.com" or host.endswith(".v.douyin.com"):
+        return ""
+    path = parts.path
+    if any(path.startswith(prefix) for prefix in _DOUYIN_NON_ROOM_PATH_PREFIXES):
+        return ""
+    segments = [seg for seg in path.split("/") if seg]
+    if not segments:
+        return ""
+    last_segment = segments[-1]
+    return "" if last_segment.lower() in _DOUYIN_NON_ROOM_TAILS else last_segment
+
+
 async def get_douyin_web_stream_data(
     url: str, proxy_addr: OptionalStr = None, cookies: OptionalStr = None
 ) -> dict[str, object]:
@@ -724,10 +766,13 @@ async def get_douyin_web_stream_data(
 
     # 外层用「很窄的 try」只包住取数与解析本身；ORIGIN/HEVC 注入另由 _inject_origin_and_hevc 兜住。
     try:
-        # web_rid 取 URL 末段即可，无需额外解析请求：web/enter 同时接受数字房间号
+        # web_rid 取路径末段即可，无需额外解析请求：web/enter 同时接受数字房间号
         # （745964462470）与抖音号（yall1102），且传入抖音号不会发生重定向
-        # （数字 id 才可能被 30x 跳转），故直接取末段即可。
-        web_rid = url.split("?")[0].rstrip("/").split("live.douyin.com/")[-1]
+        # （数字 id 才可能被 30x 跳转）。取段口径见 extract_douyin_web_rid（含
+        # www.douyin.com/root/live/<id> 形态）；取不到就显式失败，不让整串 URL 混进 web_rid。
+        web_rid = extract_douyin_web_rid(url)
+        if not web_rid:
+            raise Exception(f"{utils.mask_credentials(url)} douyin room id not found in url")
         params = {
             "aid": "6383",
             "app_name": "douyin_web",
@@ -988,8 +1033,13 @@ async def get_douyin_app_stream_data(
         return await get_douyin_web_stream_data(f"https://live.douyin.com/{unique_id}", proxy_addr, cookies)
 
     try:
-        web_rid = url.split("?")[0].split("live.douyin.com/")
-        if len(web_rid) > 1:
+        # 直播间直链直接委托网页端解析。判定与取键共用 extract_douyin_web_rid：
+        # live.douyin.com/<id>、live.douyin.com/live/<id>、www.douyin.com/root/live/<id>
+        # 都算（原实现按子串 "live.douyin.com/" 判定，www.douyin.com/root/live/<id>
+        # 会漏判并落到短链分支）；短链/主页在它里面返回空串。
+        # host 是直播间域但取不出房间键（如 https://live.douyin.com/）同样交给网页端，
+        # 由它显式报「取不到房间号」，不要为此白发一次短链探测请求。
+        if extract_douyin_web_rid(url) or _douyin_host(url) == "live.douyin.com":
             return await get_douyin_web_stream_data(url, proxy_addr, cookies)
         elif is_user_homepage_url(url):
             # 网页端主页链接（www.douyin.com/user/<sec_uid>）不会重定向到 reflow 直播间页，
@@ -4992,7 +5042,7 @@ async def get_liveme_stream_url(
             url = match_url.group(1)
 
     room_id = url.split("/index.html")[0].rsplit("/", maxsplit=1)[-1]
-    # 必须走 utils.run_js_async：同步读文件 + execjs 会起 node 子进程并阻塞，冻结本房间
+    # 必须走 utils.run_js_async：同步读文件 + exejs 会起 node 子进程并阻塞，冻结本房间
     # 的事件循环，且每次重复 compile；该 helper 把阻塞段丢线程池并按路径缓存编译产物。
     sign_data = cast(
         dict[str, object],
