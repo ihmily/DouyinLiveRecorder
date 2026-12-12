@@ -1,0 +1,111 @@
+# pre-commit hooks — 自动化 AGENTS.md 核心门禁（ruff / ty / mypy）
+# [2026-10-02 扩展] 同日追加仓库级门禁 hook：check_annotations / compile_po --check /
+# check_version / check_runtime_pins / check_skill_agents_consistency（与 AGENTS.md
+# 「格式化命令（门禁唯一基准）」后 5 行同源），
+# 同一目录下的 ruff / ty / mypy 行不再重复。回归锁：tests/test_pre_commit_config.py
+# 将 AGENTS.md 章节清单与本文件的 hook entry 两侧同时钉住，任一边新增而另一边缺失即红。
+# 安装: pip install pre-commit && pre-commit install
+# 手动全量跑: pre-commit run --all-files
+# 一次性本地门禁入口：python scripts/run_gates.py（与本章 hook 互斥使用，避免 ruff/ty/mypy 跑两遍）
+# 工具配置（line-length / target-version / exclude 等）统一读 pyproject.toml，此处不重复。
+
+default_language_version:
+  python: python3
+
+repos:
+  # ── 通用卫生检查（行尾空白 / 末尾换行 / YAML 语法等）──
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        # 排除生成物 / 运行期目录，与 pyproject [tool.ruff].extend-exclude 同源
+        exclude: ^(node/|ffmpeg/|downloads/|logs/|\.venv/|__pycache__/|.*\.egg-info/)
+      - id: end-of-file-fixer
+        exclude: ^(node/|ffmpeg/|downloads/|logs/|\.venv/|__pycache__/|.*\.egg-info/)
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+        args: ['--maxkb=1024']
+
+  # ── Ruff（格式 + 导入排序 + 确定性 lint）──
+  # 2026-12-06 接管原 black + isort：rev 必须与 ci.yml consts 的 ruff_version 同值（现 0.17.6），
+  # hook 自带独立环境，rev 不同 = 本地提交用另一版重排、CI 用又一版判定（原三面收敛教训）。
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff
+        # pyproject [tool.ruff.lint] 提供 select（E9/F821/F811/I）与 per-file-ignores
+      - id: ruff-format
+        # pyproject [tool.ruff] 提供 include（*.py/pyi）/ line-length / extend-exclude，
+        # Markdown 代码块不参与（原 black 与 isort 已移除）
+
+  # ── mypy（静态类型检查）──
+  # 使用 system Python 以消费项目 venv 已安装的第三方包；
+  # pyproject [tool.mypy] 提供 files / python_version / exclude，
+  # 不带路径参数（AGENTS.md 硬约束：显式传参会覆盖 [tool.mypy].files）。
+  # AGENTS 基准的 `mypy --platform linux` / `mypy --platform win32` 平台双跑不进本文件
+  # （提交期三跑太慢）：由 scripts/run_gates.py 这个一次性门禁入口承担（AGENTS「格式化命令」
+  # 全量逐字执行），此处只跑本机平台一次（2026-10-29 审查备案，非缺口）。
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: mypy
+        language: system
+        types: [python]
+        require_serial: true
+        pass_filenames: false
+      # ty 与 mypy 同构：裸命令 + 不传路径（范围取 pyproject [tool.ty]），
+      # 逐行 ty: ignore 带理由抑制，CI 与本地同口径。
+      - id: ty
+        name: ty (type check)
+        entry: ty check
+        language: system
+        types: [python]
+        require_serial: true
+        pass_filenames: false
+
+  # ── 仓库级门禁（AGENTS.md「格式化命令（门禁唯一基准）」bash 块的后 5 条）──
+  # 与 mypy 同构：language: system + pass_filenames: false，脚本自己按仓库根遍历；
+  # always_run: true 保证「改了非 Python 文件也照样触发」——这五个脚本跨文件比对
+  # （i18n .po/.mo、pyproject/main.py/Dockerfile 版本号、build_exe.py 钉定表、
+  # .agents/skills/ 目录与 AGENTS.md「项目级 Skill」表），
+  # 只看 staged 类型会漏查；require_serial: true 与 mypy 保持同口径。
+  # 事实源仍是 AGENTS.md 那一节：新增/删除门禁须同步本块与 tests/test_pre_commit_config.py 的回归锁。
+  - repo: local
+    hooks:
+      - id: check-annotations
+        name: check_annotations.py (注释规范 + 悬空符号可达性)
+        entry: python scripts/check_annotations.py
+        language: system
+        always_run: true
+        require_serial: true
+        pass_filenames: false
+      - id: compile-po-check
+        name: compile_po.py --check (.po/.mo 同步校验)
+        entry: python scripts/compile_po.py --check
+        language: system
+        always_run: true
+        require_serial: true
+        pass_filenames: false
+      - id: check-version
+        name: check_version.py (版本号单一事实源动态化)
+        entry: python scripts/check_version.py
+        language: system
+        always_run: true
+        require_serial: true
+        pass_filenames: false
+      - id: check-runtime-pins
+        name: check_runtime_pins.py (运行时二进制钉定表结构)
+        entry: python scripts/check_runtime_pins.py
+        language: system
+        always_run: true
+        require_serial: true
+        pass_filenames: false
+      - id: check-skill-agents
+        name: check_skill_agents_consistency.py (Skill 目录与 AGENTS.md 表格一致性)
+        entry: python scripts/check_skill_agents_consistency.py
+        language: system
+        always_run: true
+        require_serial: true
+        pass_filenames: false

@@ -1,23 +1,322 @@
 [project]
 name = "DouyinLiveRecorder"
-version = "4.0.7"
-description = "可循环值守和多人录制的直播录制软件, 支持抖音、TikTok、Youtube、快手、虎牙、斗鱼、B站、小红书、pandatv、sooplive、flextv、popkontv、twitcasting、winktv、百度、微博、酷狗、17Live、Twitch、Acfun、CHZZK、shopee等40+平台直播录制"
+version = "4.9.0"
+description = "支持抖音、TikTok、YouTube、快手等51个平台的直播录制工具，支持循环录制、多人录制、消息推送"
 readme = "README.md"
-authors = [{name = "Hmily"}]
+requires-python = ">=3.14"
 license = { text = "MIT" }
-requires-python = ">=3.10"
-dependencies = [
-    "requests>=2.31.0",
-    "loguru>=0.7.3",
-    "pycryptodome>=3.20.0",
-    "distro>=1.9.0",
-    "tqdm>=4.67.1",
-    "httpx[http2]>=0.28.1",
-    "PyExecJS>=1.5.1"
+authors = [
+    { name = "y123ao6", email = "zmzx0690@agent.qq.com" }
+]
+keywords = [
+    "live-streaming",
+    "recorder",
+    "douyin",
+    "tiktok",
+    "bilibili",
+    "twitch",
+    "youtube",
+    "直播录制",
+    "抖音",
+    "虎牙",
+    "斗鱼"
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Environment :: GUI",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Operating System :: MacOS X",
+    "Operating System :: Microsoft :: Windows :: Win32",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Multimedia :: Video :: Capture",
+    "Topic :: Communications :: Chat",
 ]
 
+dependencies = [
+    "requests>=2.34.2",
+    "urllib3>=2.8.0",
+    "loguru>=0.7.3",
+    "pycryptodome>=3.23.0",
+    "distro>=1.9.0",
+    "tqdm>=4.69.0",
+    "httpx[http2]>=0.28.1",
+    "h2>=4.4.1",
+    "socksio>=1.0.0",
+    "exejs>=1.0.1",
+    "PySide6>=6.12.0",
+    "starlette>=1.3.1",
+    "uvicorn[standard]>=0.51.0",
+    "websockets>=14.0",
+    "protobuf>=6.33.5,<8",
+    "brotli>=1.2.1",
+    "PyYAML>=6.0.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-cov>=4.0.0",
+    "ruff>=0.17.6",
+    "ty>=1.2.0",
+    "mypy>=1.5.0",
+    "pre-commit>=3.6.0",
+]
+gui = [
+    "PySide6>=6.12.0",
+]
+# 可执行文件打包（build_exe.py / CI 使用，非运行时依赖）。
+# maturin 同时是 PEP 517 构建后端（[build-system] requires），构建隔离本会自行安装；此处显式列入
+# 是为了「本地要跑 maturin develop 编 Rust 扩展」时 `pip install -e ".[build]"` 一次装齐，
+# 且版本约束与 [build-system] 同源可比，避免本地装到 2.x 才发现与后端要求不符。
+build = [
+    "pyinstaller>=6.10.0",
+    "maturin>=1.9,<2.0",
+]
+
+[project.scripts]
+douyin-recorder = "main:main"
+douyin-recorder-gui = "gui:main"
+douyin-recorder-web = "web:main"
+
 [project.urls]
-"Homepage" = "https://github.com/ihmily/DouyinLiveRecorder"
-"Documentation" = "https://github.com/ihmily/DouyinLiveRecorder"
-"Repository" = "https://github.com/ihmily/DouyinLiveRecorder"
-"Issues" = "https://github.com/ihmily/DouyinLiveRecorder/issues"
+Homepage = "https://github.com/y123ao6/DouyinLiveRecorder"
+Documentation = "https://github.com/y123ao6/DouyinLiveRecorder"
+Repository = "https://github.com/y123ao6/DouyinLiveRecorder"
+Issues = "https://github.com/y123ao6/DouyinLiveRecorder/issues"
+Changelog = "https://github.com/y123ao6/DouyinLiveRecorder/releases"
+Sponsor = "https://github.com/sponsors/y123ao6"
+
+[build-system]
+requires = ["maturin>=1.9,<2.0"]
+build-backend = "maturin"
+
+[tool.maturin]
+manifest-path = "rust/Cargo.toml"
+python-source = "."
+python-packages = ["src"]
+module-name = "src._dlr_core"
+features = ["pyo3/extension-module"]
+include = [
+    { path = "main.py", format = ["sdist", "wheel"] },
+    { path = "web.py", format = ["sdist", "wheel"] },
+    { path = "gui.py", format = ["sdist", "wheel"] },
+    { path = "i18n.py", format = ["sdist", "wheel"] },
+    { path = "msg_push.py", format = ["sdist", "wheel"] },
+    # package-data 对应面:js 签名脚本(运行时经 node 钉定哈希加载)与 douyin.proto
+    # (douyin_pb2.py 的生成源,跨大版本升级 protobuf 前须同代 protoc 重生成,漏列则
+    # sdist 只剩生成物没有源定义)。i18n/ 翻译目录不是 Python 包,不进 wheel,随 git
+    # 仓库、发布 zip(build_exe.py)与 Docker 镜像分发——与 setuptools 时代口径一致。
+    { path = "src/javascript/*.js", format = ["sdist", "wheel"] },
+    { path = "src/proto/*.proto", format = ["sdist", "wheel"] },
+]
+
+[tool.douyin-live-recorder]
+python_versions = ["3.14", "3.15"]
+node_versions = ["24.22.2", "26.14.0"]
+
+[tool.mypy]
+python_version = "3.14"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+ignore_missing_imports = true
+files = [
+    "src",
+    "main.py",
+    "gui.py",
+    "web.py",
+    "i18n.py",
+    "msg_push.py",
+    "build_exe.py",
+    "scripts",
+    "tests",
+]
+exclude = [
+    "(^|/)node/",
+    "(^|/)ffmpeg/",
+    # 运行期产物目录（与 .gitignore/.dockerignore 同源维护）
+    "downloads",
+    "recordings",
+    "logs",
+    "backup_config",
+    "typings",
+    "__pycache__",
+    "\\.mimosa",
+    "\\.qoder",
+    "\\.qoder-credits",
+    "\\.agents",
+    "\\.workbuddy",
+    "\\.codebuddy",
+    "\\.trae",
+    "\\.pnpm-store",
+    "\\.npm-cache",
+    "\\.dsh-validation",
+    "\\.ego-browser-test",
+    "\\.plugin-src",
+    "\\.tmp-dps-extract",
+    "\\.v2c",
+    "\\.superpowers",
+    "pytest-cache-files-",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+    "ignore:The anyio\\.abc\\.BlockingPortal alias is deprecated",
+]
+
+[tool.coverage.run]
+source = ["src"]
+# 本地工具生成目录与 .gitignore/.dockerignore 同源维护（.coveragerc-concurrency 的 omit 保持一致）
+omit = [
+    "*/tests/*",
+    "*/__pycache__/*",
+    "*/node/*",
+    "*/ffmpeg/*",
+    # 运行期产物目录（与 .gitignore/.dockerignore 同源维护）
+    "*/downloads/*",
+    "*/recordings/*",
+    "*/logs/*",
+    "*/backup_config/*",
+    "*/.mimosa/*",
+    "*/.qoder/*",
+    "*/.qoder-credits/*",
+    "*/.agents/*",
+    "*/.workbuddy/*",
+    "*/.codebuddy/*",
+    "*/.trae/*",
+    "*/.pnpm-store/*",
+    "*/.npm-cache/*",
+    "*/.dsh-validation/*",
+    "*/.ego-browser-test/*",
+    "*/.plugin-src/*",
+    "*/.tmp-dps-extract/*",
+    "*/.v2c/*",
+    "*/.superpowers/*",
+    "*/pytest-cache-files-*/*",
+]
+
+[tool.coverage.report]
+fail_under = 60
+exclude_also = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
+
+# 逐模块覆盖率阈值只在 scripts/check_coverage.py 的 MODULE_THRESHOLDS 维护；此处不复制数值，避免双写漂移。
+
+[tool.ruff]
+include = ["*.py", "*.pyi"]
+line-length = 120
+target-version = "py314"
+# 排除清单与 mypy/basedpyright/ty 同源（本地工具目录 + 运行期产物 + typings 存根）。
+extend-exclude = [
+    "typings", "node", "ffmpeg", "build", "dist", "__pycache__",
+    "downloads", "recordings", "logs", "backup_config",
+    ".agents", ".qoder", ".qoder-credits", ".workbuddy", ".codebuddy", ".trae",
+    ".plugin-src", ".dsh-validation", ".ego-browser-test", ".npm-cache", ".pnpm-store",
+    ".mimosa", ".tmp-dps-extract", ".v2c", ".superpowers", "pytest-cache-files-*",
+]
+
+[tool.ruff.lint]
+select = ["E9", "F821", "F811", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# settings_dialog.py:120 函数内重复 import os，属冗余而非错误；删除属源码改动，本轮不触碰。
+"src/gui_qt/settings_dialog.py" = ["F811"]
+# test_regression_stream.py:343 `__enter__ -> _Resp` 是类内前向引用，F821 属误报（类在 333 行已定义）。
+"tests/test_regression_stream.py" = ["F821"]
+
+[tool.ty.rules]
+invalid-ignore-comment = "ignore"
+redundant-cast = "ignore"
+invalid-argument-type = "ignore"
+
+[tool.ty.environment]
+python-version = "3.14"
+python-platform = "win32"
+
+[tool.ty.src]
+exclude = [
+    "**/node",
+    "**/ffmpeg",
+    "**/typings",
+    "**/build",
+    "**/dist",
+    "**/__pycache__",
+    # 运行期产物目录（与 .gitignore/.dockerignore 同源维护）
+    "**/downloads",
+    "**/recordings",
+    "**/logs",
+    "**/backup_config",
+    # 本地工具生成目录（与 .gitignore/.dockerignore 同源维护，防误扫描）
+    "**/.qoder",
+    "**/.qoder-credits",
+    "**/.agents",
+    "**/.workbuddy",
+    "**/.codebuddy",
+    "**/.trae",
+    "**/.pnpm-store",
+    "**/.npm-cache",
+    "**/.dsh-validation",
+    "**/.ego-browser-test",
+    "**/.plugin-src",
+    "**/.tmp-dps-extract",
+    "**/.v2c",
+    "**/.superpowers",
+    "**/.mimosa",
+    "**/pytest-cache-files-*",
+]
+
+[tool.basedpyright]
+pythonVersion = "3.14"
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"
+exclude = [
+    "**/typings",
+    "**/node",
+    "**/ffmpeg",
+    # 运行期产物目录（与 .gitignore/.dockerignore 同源维护）
+    "**/downloads",
+    "**/recordings",
+    "**/logs",
+    "**/backup_config",
+    "**/build",
+    "**/dist",
+    "**/__pycache__",
+    # 本地工具生成目录（与 .gitignore/.dockerignore 同源维护，防误扫描）
+    ".qoder",
+    ".qoder-credits",
+    ".workbuddy",
+    ".codebuddy",
+    ".trae",
+    ".agents",
+    ".pnpm-store",
+    ".npm-cache",
+    ".dsh-validation",
+    ".ego-browser-test",
+    ".plugin-src",
+    ".tmp-dps-extract",
+    ".v2c",
+    ".superpowers",
+    "**/.mimosa",
+    "**/pytest-cache-files-*",
+]
+# 第三方库无源码属正常，不报；类型存根质量非本项目职责
+reportMissingModuleSource = "none"
