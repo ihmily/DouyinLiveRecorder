@@ -1865,10 +1865,17 @@ def test_select_source_url_bare_proxy_addr_normalized_before_construct() -> None
 def test_select_source_url_empty_proxy_addr_becomes_none() -> None:
     # 「代理开关打开但地址留空」形态：归一为 None（= 不使用代理），不得把 "" 交给 httpx
     _reset_proxy_contract_client()
+    # 隔离宿主代理环境：_probe_client 的 `proxy_addr or resolve_environment_proxy()` 在
+    # proxy_addr 为空时会**有意**回退环境代理（getproxies() 覆盖环境变量 + Windows 注册表 +
+    # macOS 系统配置）。本用例断言的是「空串归一为 None」这一段，宿主若设了 HTTP_PROXY /
+    # HTTPS_PROXY（CI 容器、开发者本机代理软件），回退值就会顶掉 None 让断言转红——那是
+    # 环境噪声而非回归（2026-12-12 实测：清空代理变量即通过）。故此处把环境解析钉成 None，
+    # 不改产品行为。
     with (
         patch.object(main, "hls_collection_enabled", True),
         patch.object(main, "hls_collection_exclude_platforms", []),
         patch("src.stream_select.httpx.Client", _ProxyContractClient),
+        patch("src.proxy.resolve_environment_proxy", return_value=None),
     ):
         result = select_source_url({"m3u8_url": _M3U8_URL, "flv_url": "", "record_url": ""}, "", "B站直播")
     assert result == _M3U8_URL

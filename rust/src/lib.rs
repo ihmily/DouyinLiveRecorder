@@ -221,37 +221,76 @@ fn is_valid_ipv6(s: &str) -> bool {
 }
 
 // urllib.parse._check_bracketed_host:括号内 host 须为合法 IPv6(可带 zone)或 IPvFuture;
-// IPv4 入括号、非法字面量一律 ValueError
-fn check_bracketed_host(hostname: &str) -> Result<(), ()> {
+// IPv4 入括号、非法字面量一律 ValueError。
+// 错误类型是 String 而非 ():is_same_probe_scope 依赖 urlsplit **原样抛出** CPython 的
+// ValueError 消息(见 is_same_probe_scope 注释),只判「是否出错」会把它静默降级成 False,
+// 使调用方少剥一次 Cookie。既有六函数全部按 Err(_) 消费,换类型对它们无行为影响。
+fn check_bracketed_host(hostname: &str) -> Result<(), String> {
     if hostname.starts_with('v') || hostname.starts_with('V') {
         if ipfuture_re().is_match(hostname) {
             Ok(())
         } else {
-            Err(())
+            Err("IPvFuture address is invalid".to_string())
         }
     } else if is_valid_ipv6(hostname) {
         Ok(())
     } else if is_valid_ipv4(hostname) {
-        Err(()) // "An IPv4 address cannot be in brackets"
+        Err("An IPv4 address cannot be in brackets".to_string()) // "An IPv4 address cannot be in brackets"
     } else {
-        Err(())
+        // ipaddress.ip_address() 对既非 v4 也非 v6 的串抛 ValueError,消息用 {address!r}
+        Err(format!(
+            "{} does not appear to be an IPv4 or IPv6 address",
+            py_repr(hostname)
+        ))
     }
 }
 
+// Python str.__repr__ 的 **ASCII 子集**复刻(调用方以 isascii() 保证输入为 ASCII,
+// 非 ASCII 主机名留在 Python 原体处理——见 is_same_probe_scope 的范围注释)。
+// 规则:含单引号且不含双引号时用双引号,否则用单引号;反斜杠/制表/换行/回车转义;
+// 其余 C0 控制字符与 DEL 转义成 \xNN(Python 用小写十六进制)。
+fn py_repr(s: &str) -> String {
+    let quote = if s.contains('\'') && !s.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push(quote);
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if (c as u32) < 0x20 || (c as u32) == 0x7f => {
+                out.push_str(&format!("\\x{:02x}", c as u32))
+            }
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+    out
+}
+
 // urllib.parse._check_bracketed_netloc:与 _hostinfo 同一切分口径
-fn check_bracketed_netloc(netloc: &str) -> Result<(), ()> {
+fn check_bracketed_netloc(netloc: &str) -> Result<(), String> {
     let (_, _, hostinfo) = rpartition(netloc, '@');
     let (before_bracket, have_open_br, bracketed) = partition(hostinfo, '[');
     let hostname;
     if have_open_br {
         // 括号前不允许有数据
         if !before_bracket.is_empty() {
-            return Err(());
+            return Err("Invalid IPv6 URL".to_string());
         }
         let (h, _, after_bracket) = partition(bracketed, ']');
         // 括号后、端口分隔符前不允许有数据
         if !after_bracket.is_empty() && !after_bracket.starts_with(':') {
-            return Err(());
+            return Err("Invalid IPv6 URL".to_string());
         }
         hostname = h;
     } else {
@@ -262,7 +301,7 @@ fn check_bracketed_netloc(netloc: &str) -> Result<(), ()> {
 }
 
 // urllib.parse._checknetloc:非 ASCII netloc 做 NFKC 归一防注入(\u2100 展开为 a/c 形)
-fn checknetloc(netloc: Option<&str>) -> Result<(), ()> {
+fn checknetloc(netloc: Option<&str>) -> Result<(), String> {
     let Some(netloc) = netloc else {
         return Ok(());
     };
@@ -278,14 +317,18 @@ fn checknetloc(netloc: Option<&str>) -> Result<(), ()> {
         return Ok(());
     }
     if n2.chars().any(|c| "/?#@:".contains(c)) {
-        return Err(());
+        // 消息按 CPython 原文拼接(非 repr):"netloc '" + netloc + "' contains invalid ..."
+        return Err(format!(
+            "netloc '{netloc}' contains invalid characters under NFKC normalization"
+        ));
     }
     Ok(())
 }
 
 // urllib.parse._urlsplit 主体。与 Python 版差异面:None netloc 表达为 Option,
 // 其余切分顺序(lstrip C0+space → 去 \t\r\n → scheme → netloc+括号校验 → # → ?)逐条平移。
-fn urlsplit(url: &str) -> Result<SplitResult, ()> {
+// Err(String) 对应 Python 侧 try/except ValueError 的捕获面,消息逐字对齐 CPython。
+fn urlsplit(url: &str) -> Result<SplitResult, String> {
     // WHATWG C0 + space 前导剥离(仅前导,尾随空格保留)
     let url = url.trim_start_matches(|c: char| (c as u32) <= 0x20);
     // \t \r \n 全串移除
@@ -314,7 +357,7 @@ fn urlsplit(url: &str) -> Result<SplitResult, ()> {
         let open = nl.contains('[');
         let close = nl.contains(']');
         if (open && !close) || (close && !open) {
-            return Err(()); // Invalid IPv6 URL(括号失配)
+            return Err("Invalid IPv6 URL".to_string()); // Invalid IPv6 URL(括号失配)
         }
         if open && close {
             check_bracketed_netloc(nl)?;
@@ -619,6 +662,102 @@ fn is_recordable_url(url: &str) -> bool {
         && parts.netloc.as_deref().is_some_and(|n| !n.is_empty())
 }
 
+// ---------------- SSRF 同域判定族(_registrable_domain / _is_same_probe_scope) ----------------
+// 范围约束:**只服务 ASCII 主机名**。两处 Unicode 语义随 CPython 版本漂移,静态复刻无法同时
+// 对齐本仓支持的 3.14/3.15,故非 ASCII 输入由 Python 侧派发头回退原体(见 stream_select.py):
+//   ① _IPV4_HOST_PATTERN 的 \d 是 Unicode Nd —— 实测零位段数 3.14=76 / 3.15=77(2026-12-12);
+//   ② str.lower() 的 final-sigma 上下文规则('ΑΣ' → 'ας')同属版本敏感面。
+// 纯 ASCII 下 \d 即 [0-9]、lower() 即 ASCII 小写,语义封闭可差分证明。
+
+// 对齐 src/stream_select.py::_TWO_LEVEL_PUBLIC_SUFFIXES(134 条,升序;取向保守:
+// 漏登记只多剥一次 Cookie,错登记才是凭据外泄,故宁可多列)。与 Python 侧集合相等由
+// 差分测试锁死,改一侧必须同步另一侧。
+const TWO_LEVEL_PUBLIC_SUFFIXES: [&str; 134] = [
+    "ac.cn", "ac.id", "ac.jp", "ac.th", "ac.uk", "co.id",
+    "co.il", "co.in", "co.jp", "co.ke", "co.kr", "co.nz",
+    "co.th", "co.tz", "co.uk", "co.za", "com.ae", "com.ar",
+    "com.at", "com.au", "com.bd", "com.be", "com.bg", "com.bh",
+    "com.bo", "com.br", "com.ch", "com.cn", "com.co", "com.cy",
+    "com.cz", "com.de", "com.dk", "com.ec", "com.eg", "com.es",
+    "com.fi", "com.fr", "com.gr", "com.hk", "com.hr", "com.hu",
+    "com.ie", "com.is", "com.it", "com.jo", "com.kw", "com.lb",
+    "com.lk", "com.lu", "com.mt", "com.mx", "com.my", "com.ng",
+    "com.nl", "com.no", "com.np", "com.om", "com.pe", "com.ph",
+    "com.pk", "com.pl", "com.pt", "com.py", "com.qa", "com.ro",
+    "com.rs", "com.ru", "com.sa", "com.se", "com.sg", "com.sk",
+    "com.tr", "com.tw", "com.ua", "com.uy", "com.ve", "com.vn",
+    "edu.au", "edu.br", "edu.cn", "edu.hk", "edu.sg", "firm.in",
+    "go.jp", "go.kr", "gov.au", "gov.br", "gov.cn", "gov.hk",
+    "gov.uk", "idv.tw", "in.th", "ltd.uk", "me.uk", "ne.jp",
+    "ne.kr", "net.au", "net.br", "net.cn", "net.hk", "net.in",
+    "net.my", "net.nz", "net.ph", "net.sg", "net.tr", "net.tw",
+    "net.uk", "net.vn", "or.id", "or.jp", "or.kr", "or.th",
+    "org.au", "org.br", "org.cn", "org.hk", "org.in", "org.my",
+    "org.nz", "org.ph", "org.sg", "org.tr", "org.tw", "org.uk",
+    "org.vn", "org.za", "pe.kr", "plc.uk", "re.kr", "sch.uk",
+    "web.id", "web.za",
+];
+
+// 对齐 _IPV4_HOST_PATTERN.fullmatch:判「是不是点分四段字面量」,命中即返回 ""
+// (让调用方走 host 全等比较的保守分支,避免 example.com / evil.com 被误判同域)。
+// 用 \A...\z 而非 ^...$:Python fullmatch 要求整串匹配,`1.2.3.4\n` 实测不匹配,
+// 而 Rust 的 $ 默认也允许尾随换行,故必须钉 \z。
+fn ipv4_host_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\A\d{1,3}(?:\.\d{1,3}){3}\z").unwrap())
+}
+
+// 对齐 src/stream_select.py::_registrable_domain。末两段命中公共后缀表时退到前三段;
+// 三段时退位后与「末两段比较」等价,返回 "" 让调用方走剥 Cookie 的保守分支。
+#[pyfunction]
+fn registrable_domain(host: &str) -> String {
+    if ipv4_host_re().is_match(host) {
+        return String::new();
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    let n = labels.len();
+    if n < 3 {
+        return String::new();
+    }
+    let last2 = labels[n - 2..].join(".");
+    if TWO_LEVEL_PUBLIC_SUFFIXES.contains(&last2.as_str()) {
+        if n < 4 {
+            return String::new();
+        }
+        return labels[n - 3..].join(".");
+    }
+    last2
+}
+
+// 对齐 src/stream_select.py::_is_same_probe_scope:派生地址与播放列表是否同 host 或同注册域。
+// **异常语义是本函数契约的一部分**:urlsplit 对非法括号主机名抛 ValueError,Python 原体不捕获、
+// 一路冒到 _probe_hls_segment 的 `except Exception` 分支(按「列表可达」处理)。若在扩展内把
+// 出错静默降级成 Ok(false),调用方会少剥一次 Cookie —— 那是凭据外泄面,不是等价重构。
+// 故 Err(msg) 必须原样转成 Python ValueError,消息逐字对齐 CPython。
+// 求值顺序亦须对齐:base 先于 derived,base 抛错时 derived 不得被求值。
+#[pyfunction]
+fn is_same_probe_scope(base_url: &str, derived_url: &str) -> PyResult<bool> {
+    let base_host = lower_hostname(base_url)?;
+    let derived_host = lower_hostname(derived_url)?;
+    if base_host.is_empty() || derived_host.is_empty() {
+        return Ok(false);
+    }
+    if base_host == derived_host {
+        return Ok(true);
+    }
+    let base_domain = registrable_domain(&base_host);
+    Ok(!base_domain.is_empty() && base_domain == registrable_domain(&derived_host))
+}
+
+// (urlsplit(url).hostname or "").lower() —— hostname 为 None 时取空串。
+// 本层只做 ASCII 小写:调用方已保证输入为 ASCII,非 ASCII 走 Python 原体(见函数族注释)。
+fn lower_hostname(url: &str) -> PyResult<String> {
+    let parts = urlsplit(url).map_err(pyo3::exceptions::PyValueError::new_err)?;
+    Ok(hostname_of(&parts)
+        .unwrap_or_default()
+        .to_ascii_lowercase())
+}
+
 // PyO3 模块注册:函数名与 .pyi 存根、Python 侧覆盖模式逐一对齐
 #[pymodule]
 #[pyo3(name = "_dlr_core")]
@@ -631,6 +770,8 @@ fn dlr_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(clean_name, m)?)?;
     m.add_function(wrap_pyfunction!(get_quality_code, m)?)?;
     m.add_function(wrap_pyfunction!(is_recordable_url, m)?)?;
+    m.add_function(wrap_pyfunction!(registrable_domain, m)?)?;
+    m.add_function(wrap_pyfunction!(is_same_probe_scope, m)?)?;
     Ok(())
 }
 

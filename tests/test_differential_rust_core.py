@@ -301,3 +301,172 @@ def test_differential_core_version_matches_project() -> None:
     pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
     version = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
     assert _dlr_core.core_version() == version
+
+
+# ---- SSRF 同域判定族差分(_registrable_domain / _is_same_probe_scope) ----
+# 两函数决定「派生跳是否沿用原请求头(含 Cookie)」,判错即凭据外泄面,故逐例双实现比对。
+# 语料含:公共后缀表逐条、退位边界、IPv4 字面量形态、标签数 1~5、urlsplit 异常面
+# (非法括号主机名必须**原样抛 ValueError**,静默降级成 False 会让调用方少剥一次 Cookie)。
+
+_REGISTRABLE_CORPUS = [
+    # 常规与退位边界
+    "a.b.example.com",
+    "a.b.c.example.com",
+    "a.b.c.d.example.com",
+    "example.com",
+    "a.b",
+    "a",
+    "",
+    ".",
+    "..",
+    "...",
+    "a..b.c",
+    ".a.b.c",
+    "a.b.c.",
+    # 公共后缀表命中(末两段是公共后缀 → 退前三段;三段时返回 "")
+    "a.example.co.kr",
+    "a.b.example.co.kr",
+    "example.co.kr",
+    "co.kr",
+    "a.example.co.uk",
+    "a.b.example.co.uk",
+    "a.example.com.cn",
+    "a.b.example.com.cn",
+    "y.com.cn",
+    "a.b.co.jp",
+    "b.co.jp",
+    "a.b.com.au",
+    "b.com.au",
+    # 大小写:注册域不做小写化(调用方先 lower 过 host)
+    "A.B.EXAMPLE.COM",
+    "a.b.CO.KR",
+    # IPv4 字面量形态(命中 _IPV4_HOST_PATTERN → 返回 "")
+    "1.2.3.4",
+    "12.34.56.78",
+    "123.456.789.0",
+    "999.999.999.999",
+    "0.0.0.0",
+    "255.255.255.255",
+    "1.2.3",
+    "1.2.3.4.5",
+    "0000.1.2.3",
+    "1234.2.3.4",
+    "1.2.3.4.",
+    ".1.2.3.4",
+    "1.2.3.4a",
+    "a1.2.3.4",
+    "1.2.3.4:80",
+    "1.2.3.4/24",
+    "1.2.3.4 ",
+    " 1.2.3.4",
+    "1.2.3.4\n",
+    # 非 ASCII 主机名:派发头的 isascii 闸使其回退原体,两侧必然一致(锁住回退路径本身)
+    "１２.３.４.５",
+    "١.٢.٣.٤",
+    "éxample.com",
+    "日本.co.jp",
+]
+
+# urlsplit 异常面:非法括号主机名在 Python 原体里抛 ValueError 且**不捕获**,
+# 一路冒到 _probe_hls_segment 的 except Exception(按「列表可达」处理)。
+# 扩展侧必须原样抛出同样的 ValueError —— 降级成 False 会让调用方少剥一次 Cookie。
+_SAME_SCOPE_CORPUS = [
+    # 同 host / 同注册域 / 跨注册域
+    ("https://a.example.com/x.m3u8", "https://b.example.com/y.ts"),
+    ("https://a.example.com/x", "https://a.example.com/y"),
+    ("https://a.example.co.kr/x", "https://b.example.co.kr/y"),
+    ("https://a.example.co.kr/x", "https://evil.co.kr/y"),
+    ("https://example.com/a", "https://evil.com/b"),
+    ("https://a.b.c.example.com/x", "https://d.e.example.com/y"),
+    ("https://a.com/x", "https://A.COM/y"),
+    ("https://a.com/x", "https://a.com:8080/y"),
+    ("https://a.com/x", "//a.com/y"),
+    ("https://user:pw@a.com/x", "https://a.com/y"),
+    ("https://a.example.com./x", "https://b.example.com./y"),
+    ("https://1.2.3.4/x", "https://5.6.7.8/y"),
+    ("https://1.2.3.4/x", "https://1.2.3.4/y"),
+    # 空 / 无 host
+    ("", "https://a.com/x"),
+    ("https://a.com/x", ""),
+    ("", ""),
+    ("file:///etc/passwd", "https://a.com/x"),
+    ("https://a.com/x", "file:///etc/passwd"),
+    ("a.example.com/x", "https://a.com/y"),
+    # 前导/尾随空白与被 urlsplit 移除的 \t\r\n
+    ("  https://a.com/x  ", "https://a.com/y"),
+    ("https://a.com/x\t", "https://a.com/y"),
+    ("https://a.com/x\n", "https://a.com/y"),
+    # 端口边界
+    ("https://a.com:/x", "https://a.com/y"),
+    ("https://a.com:99999/x", "https://a.com/y"),
+    ("https://a.com:0/x", "https://a.com/y"),
+    # 合法括号主机名
+    ("http://[::1]/x", "http://[::1]/y"),
+    ("http://[::ffff:127.0.0.1]/x", "http://[::ffff:127.0.0.1]/y"),
+    ("http://[1:2:3:4:5:6:7:8]/x", "http://[1:2:3:4:5:6:7:8]/y"),
+    ("http://[fe80::1%25eth0]/x", "http://[fe80::1%25eth0]/y"),
+    ("http://[v1.a]/x", "https://a.com/y"),
+    ("http://[0:0:0:0:0:ffff:1.2.3.4]/x", "https://a.com/y"),
+    ("http://[::1]:/x", "https://a.com/y"),
+    # 非法括号主机名:必须抛 ValueError(消息逐字对齐 CPython)
+    ("http://[gg::1]/x", "https://a.com/y"),
+    ("https://a.com/x", "http://[gg::1]/y"),
+    ("http://[1.2.3.4]/x", "https://a.com/y"),
+    ("http://[::1/x", "https://a.com/y"),
+    ("http://::1]/x", "https://a.com/y"),
+    ("http://[fe80::1%]/x", "https://a.com/y"),
+    ("http://[v]/x", "https://a.com/y"),
+    ("http://[vX.y]/x", "https://a.com/y"),
+    ("http://[1:2:3:4:5:6:7:8:9]/x", "https://a.com/y"),
+    ("http://[::1::2]/x", "https://a.com/y"),
+    ("http://[:::1]/x", "https://a.com/y"),
+    ("http://[::ffff:1.2.3.4.5]/x", "https://a.com/y"),
+    ("http://[1.2.3.4.5]/x", "https://a.com/y"),
+    ("http://[ ]/x", "https://a.com/y"),
+    ("http://[::1]x/y", "https://a.com/y"),
+    ("http://a[::1]/x", "https://a.com/y"),
+    # NFKC 注入防线(非 ASCII → 派发头回退原体,两侧一致)
+    ("http://exam\u2100ple.com/x", "https://a.com/y"),
+    ("http://a\u2100b/c", "https://a.com/y"),
+]
+
+
+@pytest.mark.parametrize("host", _REGISTRABLE_CORPUS)
+def test_differential_registrable_domain(host: str) -> None:
+    from src import stream_select as ss
+
+    assert _call_py(ss, "_registrable_domain", host) == _call_rust(ss, "_registrable_domain", host)
+
+
+@pytest.mark.parametrize("pair", _SAME_SCOPE_CORPUS)
+def test_differential_is_same_probe_scope(pair: tuple[str, str]) -> None:
+    from src import stream_select as ss
+
+    base_url, derived_url = pair
+
+    # 异常面按「类型 + 消息」双实现比对:只比返回值会把「静默降级成 False」误判成一致
+    def _capture(mod_flag: Any) -> tuple[str, str]:
+        orig = ss._dlr_core_mod
+        ss._dlr_core_mod = mod_flag
+        try:
+            return ("ok", repr(ss._is_same_probe_scope(base_url, derived_url)))
+        except Exception as exc:  # noqa: BLE001 —— 差分要同时比对异常类型与消息
+            return (type(exc).__name__, str(exc))
+        finally:
+            ss._dlr_core_mod = orig
+
+    assert _capture(None) == _capture(_dlr_core_module), f"分歧: {pair!r}"
+
+
+# 公共后缀表两侧集合必须相等:改任一侧而漏同步另一侧时本条转红
+def test_differential_two_level_suffix_table_parity() -> None:
+    from src import _dlr_core
+    from src import stream_select as ss
+
+    for suffix in ss._TWO_LEVEL_PUBLIC_SUFFIXES:
+        host = f"a.b.{suffix}"
+        assert _call_py(ss, "_registrable_domain", host) == _call_rust(ss, "_registrable_domain", host)
+    # 反向:扩展侧对全部 134 条都应判为公共后缀(用四段形态让退位结果可观测)
+    for suffix in ss._TWO_LEVEL_PUBLIC_SUFFIXES:
+        host = f"a.b.{suffix}"
+        assert _dlr_core.registrable_domain(host) == f"b.{suffix}"

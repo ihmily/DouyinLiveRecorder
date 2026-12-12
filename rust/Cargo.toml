@@ -15,11 +15,31 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # abi3-py314:编译产物 cp314-abi3,一个 wheel 前向兼容 3.14/3.15(规格 §3.1)。
-# extension-module 特性不在 default 里:它会把链接目标改成不依赖 libpython,
-# cargo test 在 Linux 上会因此链接失败;故由 pyproject [tool.maturin] features 按构建形态注入。
-pyo3 = { version = "0.30", features = ["abi3-py314"] }
+# **经本 crate 的 `abi3` feature 间接开启,而非写死在依赖上**(2026-12-12):
+# Windows 上 pyo3 恒链接 libpython,abi3 形态下链接的是 `python3.dll` 转发器——它只导出
+# stable ABI 符号,而 `cargo test` 的测试运行器要 `Py_Initialize` 等非 abi3 符号,
+# 于是进程起不来(0xc0000139 STATUS_ENTRYPOINT_NOT_FOUND)。把 abi3 做成默认 feature 后,
+# `cargo test --no-default-features` 改链 `pythonXY.dll`(全符号),测试可跑;
+# 发布构建(maturin / CI rust-ext)走默认 feature,产物形态与变更前逐字节一致。
+# extension-module 特性仍不在 default 里:它把链接目标改成不依赖 libpython,
+# cargo test 会因此链接失败;故由 pyproject [tool.maturin] features 按构建形态注入。
+pyo3 = { version = "0.30" }
 # regex crate:contains_url / clean_name 的正则移植载体。字符类语义与 Python re 的差异面
 # 由差分测试锁(规格 §4.2),不在本层做语义防御。
 regex = "1"
 # NFKC 归一:对齐 urllib.parse._checknetloc 的非 ASCII netloc 注入防线
 unicode-normalization = "0.1"
+
+[features]
+# 默认开 abi3:发布产物保持 cp314-abi3 单产物覆盖 3.14/3.15(规格 §3.1)。
+# 关闭它仅供本机 `cargo test` 使用(见上方 pyo3 依赖注释)。
+default = ["abi3"]
+abi3 = ["pyo3/abi3-py314"]
+
+# 本机跑 Rust 单测的完整命令(Windows 实测 2026-12-12):
+#   PATH="<解释器目录>;$PATH" PYO3_PYTHON=<venv python> cargo test --no-default-features
+# 两处都不可省:① `--no-default-features` 关掉 abi3,否则链接 python3.dll 转发器而缺
+# Py_Initialize 等符号(0xc0000139);② PATH 须含 pythonXY.dll 所在目录——Git Bash 的
+# POSIX PATH 不参与 Windows DLL 解析,只设 PYO3_PYTHON 会退化成 0xc0000135 DLL_NOT_FOUND。
+# CI(rust-ext job)走 `cargo test --manifest-path rust/Cargo.toml`(默认 abi3):Linux 下
+# abi3 链接 libpython3.so 且符号齐全,无需关 feature。

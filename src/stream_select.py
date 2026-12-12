@@ -596,6 +596,12 @@ _TWO_LEVEL_PUBLIC_SUFFIXES = frozenset(
 # 单段/双段主机名与 IPv4 字面量返回 ""：双段时「同域与否」已由 host 全等比较覆盖，
 # 此时返回有效值只会让 example.com 与 evil.com 这类不同域被误判为同域。
 def _registrable_domain(host: str) -> str:
+    # Rust 加速（规格 §3.2 同契约）：扩展缺失时走原体。
+    # **ASCII 范围闸**：_IPV4_HOST_PATTERN 的 \d 是 Unicode Nd，其码点表随 CPython 版本变化
+    # （实测零位段数 3.14=76 / 3.15=77，2026-12-12 取证），静态复刻无法同时对齐两个受支持版本；
+    # 纯 ASCII 下 \d 即 [0-9]，语义封闭。故非 ASCII 主机名一律回退原体，不做近似。
+    if _dlr_core_mod is not None and host.isascii():
+        return cast(str, _dlr_core_mod.registrable_domain(host))
     if _IPV4_HOST_PATTERN.fullmatch(host):
         return ""
     labels = host.split(".")
@@ -612,6 +618,11 @@ def _registrable_domain(host: str) -> str:
 
 # 派生地址与播放列表是否同 host 或同注册域
 def _is_same_probe_scope(base_url: str, derived_url: str) -> bool:
+    # Rust 加速：扩展侧逐字复刻 urlsplit 的 ValueError 消息并原样抛出（非法括号主机名等），
+    # **不得**把出错静默降级成 False——那会让调用方少剥一次 Cookie，属凭据外泄面而非等价重构。
+    # ASCII 范围闸理由同 _registrable_domain（lower() 的 final-sigma 规则亦版本敏感）。
+    if _dlr_core_mod is not None and base_url.isascii() and derived_url.isascii():
+        return cast(bool, _dlr_core_mod.is_same_probe_scope(base_url, derived_url))
     base_host = (urlsplit(base_url).hostname or "").lower()
     derived_host = (urlsplit(derived_url).hostname or "").lower()
     if not base_host or not derived_host:
