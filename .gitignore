@@ -318,9 +318,6 @@ tests/_out_live/
 # pytest 缓存残留（conftest 落盘型 cache 目录，曾被 basedpyright 误扫描）
 pytest-cache-files-*/
 
-# isort 备份残留（格式化工具偶发生成的 .py.isorted，需清理避免误提交）
-*.isorted
-
 # 审查修复轮的临时产物（2026-09-22/23 新增形态；与 .dockerignore 同源维护）
 # _out_*.txt 为各组修复代理按简报约定的重定向输出（AGENTS.md「临时输出文件」命名），收尾须自行
 # 删除、此处仅兜底防误提交；_probe_*.py 为并行修复组新建的临时探针脚本，归属主会话裁定后再定去留。

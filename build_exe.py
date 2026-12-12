@@ -103,7 +103,6 @@ BLOAT_EXCLUDES: tuple[str, ...] = (
     "black",
     "blackd",
     "blib2to3",
-    "isort",
     "coverage",
     "pip",
     "pygments",

@@ -393,7 +393,9 @@ def test_build_gate_argv_keeps_backslashes_and_quotes_stripped() -> None:
         "python scripts/check_annotations.py",
         "mypy",
         "mypy --platform linux",
-        "python -m isort --check-only --profile black --line-length 120 .",
+        # isort 样本已随工具链换代移除（2026-12-06）；补当前门禁里真实存在的 ruff 形态，
+        # 保证「每条门禁命令都能拆出 argv」这条锁仍覆盖格式门禁（此前只锁了已下线的 isort）。
+        "PYTHONUTF8=1 python -m ruff format --check .",
     ],
 )
 def test_every_gate_command_shape_is_argv_executable(cmd: str) -> None:

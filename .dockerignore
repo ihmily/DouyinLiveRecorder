@@ -159,7 +159,7 @@ i18n/**/*.po
 
 # ---------- 临时文件与调试残留（与 .gitignore 同源维护）----------
 # *.jsonl：弹幕监控边车日志（logs/danmaku_monitor.jsonl 等），与下方 logs/ 目录排除互补；
-# *.pyc_probe_tmp：过程性探针 / 调试残留；*.icon：系统托盘图标缓存；*.isorted：isort 备份残留；
+# *.pyc_probe_tmp：过程性探针 / 调试残留；*.icon：系统托盘图标缓存；
 # _out_*.txt：2026-09-22/23 新增形态——各组修复代理的重定向输出，绝不该进镜像上下文。
 # _probe_*.py：并行修复组新建的临时探针脚本（与 .gitignore 同源维护，2026-09-26 补入此处）。
 #   刻意**不**在此排 _FIX_BRIEF_*.md / _i18n_pending.json / _run.py（由主会话收尾统一处置）。
@@ -168,7 +168,6 @@ i18n/**/*.po
 *.bak
 *.log
 *.jsonl
-*.isorted
 *.pyc_probe_tmp
 *.icon
 _out_*.txt
