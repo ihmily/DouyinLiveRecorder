@@ -3,7 +3,7 @@
 # 三种模式：recorder（默认，命令行录制）/ web（--profile web，管理面板）/ gui（--profile gui，需 X11）
 #
 # 同目录 .env 可覆盖默认变量（compose 自动加载；仓库不含、已被 .gitignore 忽略，首次使用需自建）：
-#   TZ=America/New_York 改时区；APP_VERSION=4.8.0 固定镜像 LABEL 版本（须与 pyproject.toml
+#   TZ=America/New_York 改时区；APP_VERSION=4.9.0 固定镜像 LABEL 版本（须与 pyproject.toml
 #   的 [project].version 一致；不设则 LABEL version 为空，镜像内版本仍由 main.py /
 #   src/web_api.py 经 importlib.metadata 在运行时读取）。
 # 四个宿主机目录 config / downloads / logs / backup_config 首次 `docker compose up` 由 Docker

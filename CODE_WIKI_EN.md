@@ -72,7 +72,7 @@ The hand-maintained sources are the **5** root documents (`AGENTS.md` plus the C
 
 - **Project Name**: DouyinLiveRecorder (Douyin Live Recorder)
 - **Description**: A live-stream recorder for 51 platforms (Douyin, TikTok, YouTube, Kuaishou, etc.), with looped recording, multi-room recording and message push
-- **Version**: 4.8.0 (single source of truth: `pyproject.toml`)
+- **Version**: 4.9.0 (single source of truth: `pyproject.toml`)
 - **Python**: >=3.14 (compatible through 3.15; source of truth `pyproject.toml [tool.douyin-live-recorder]`, regression lock `tests/test_runtime_version_compat.py`)
 - **Node.js**: both 24.22.2 / 26.14.0 LTS lines are supported (CI runs tests and runtime detection on both; Docker switches via `NODE_MAJOR`)
 - **Author / License**: y123ao6 / MIT

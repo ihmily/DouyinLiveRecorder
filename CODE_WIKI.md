@@ -72,7 +72,7 @@
 
 - **项目名称**: DouyinLiveRecorder (抖音直播录制器)
 - **描述**: 支持抖音、TikTok、YouTube、快手等 51 个平台的直播录制工具，支持循环录制、多人录制、消息推送
-- **版本**: 4.8.0（唯一事实源 `pyproject.toml`）
+- **版本**: 4.9.0（唯一事实源 `pyproject.toml`）
 - **Python**: >=3.14（兼容至 3.15；范围事实源 `pyproject.toml [tool.douyin-live-recorder]`，回归锁 `tests/test_runtime_version_compat.py`）
 - **Node.js**: 24.22.2 / 26.14.0 两条 LTS 均受支持（CI 双线跑测试与运行时探测，Docker 用 `NODE_MAJOR` 切换）
 - **作者 / 开源协议**: y123ao6 / MIT
