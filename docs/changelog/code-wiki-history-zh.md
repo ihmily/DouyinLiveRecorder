@@ -10,6 +10,7 @@
 
 | 版本条目 | 日期 |
 | --- | --- |
+| v4.9.0 (2026-12-12) — 持续监控列表随直播间状态动态维护：新增 `monitor_url_set` / `recording_url_set` 与录制开始/结束钩子，录制中移出监控、关播加回并由主循环重新拉起；主循环每轮对账、`monitoring` 由列表长度派生；新增 16 条回归锁 + 12 条并发专项用例 + 4 轮真机验证 | 2026-12-12 |
 | v4.9.0 (2026-12-08) — CI 发布/打包 job 的 `.[build]` 安装加自证：两处安装步注释写明「不退回裸 `pip install .`」，各增 `python -m maturin --version` 步；新增 `tests/test_ci_build_extra.py` 4 条锁（版本区间同源 / 显式安装 / 自证步 / 禁裸安装，变异验证×1） | 2026-12-08 |
 | v4.9.0 (2026-12-08) — `[build]` extra 显式列入 maturin>=1.9,<2.0（与 `[build-system] requires` 同源），`pip install -e ".[build]"` 一次装齐 PyInstaller + 构建后端；uv.lock / egg-info 重生成 | 2026-12-08 |
 | v4.9.0 (2026-12-08) — 构建流程补全：本地安装 maturin 1.16.0（`maturin develop --release` 打通），AGENTS 构建命令与 build-details 补「Rust 扩展本地构建」小节（版本联动 / Windows cargo test PATH / cargo 兜底） | 2026-12-08 |
@@ -6499,3 +6500,15 @@ black 全仓 134 文件全绿、isort 全绿、`check_annotations` 全通过、`
 - **回归锁**：新增 `tests/test_ci_build_extra.py` 4 条 —— ① `[build]` 与 `[build-system]` 的 maturin 版本区间逐字相同；② 两条打包 workflow 必须出现 `pip install ".[build]"`（**按非注释行判**，注释里出现该串不算）；③ 必须出现 `python -m maturin --version` 自证步；④ 任何 workflow 不得出现裸 `pip install .` / `-e .`（`--no-deps .` 的 rust-ext job 是刻意无依赖安装，按判据放行）。
 - **变异验证**：把 `ci.yml` 的安装行改回 `pip install .` 后，②④ 两条当场转红并给出具体行号，随后按原字节还原。首版 ② 用整文件文本匹配曾被自身注释误判为「已安装」，改为剥注释后再判 —— 变异复跑确认修正有效。
 - **验证**：两条 workflow 经 PyYAML 解析通过（ci.yml 11 jobs / build-release.yml 5 jobs）；`tests/test_ci_build_extra.py` + `test_ci_pytest_env_parity` + `test_ci_frontend_registration` + `test_test_hygiene` + `test_regression_gates` 共 **700 passed**；`ruff format --check`（251 files）/ `ruff check` / `mypy`（250 files）/ `ty check` 全绿。
+
+## 2026-12-12 — 持续监控列表随直播间状态动态维护：录制中移出、关播加回、线程交接（v4.9.0 周期内）
+
+- **动机**：原实现里 `running_list` / `monitoring` 对「探测中的房间」与「录制中的房间」一视同仁，没有随直播间状态变化的监控列表。用户要求：已开播且已开始录制的房间移出持续监控列表并停止监控；未开播、已开播但尚未开始录制的房间保持监控；关播后重新加回并恢复监控；状态切换 / 重复通知 / 重复开播关播不得出现重复监控、误移除或漏监控。
+- **口径（用户逐问确认）**：① 新增独立监控列表，`running_list` 保持「线程归属」语义（主循环拉起判据、注释归并、`/api/rooms` 录制态判定均不受影响）；② 录制期间房间线程不再探测，录制结束后线程退出、由主循环按监控列表重新拉起；③ 恢复触发点取「录制结束即恢复」；④ 监控计数 `monitoring` 随监控列表变化。
+- **改动**：新增 `main.monitor_url_set`（持续监控列表）与 `main.recording_url_set`（已开始录制），均用 set —— add/discard 天然幂等、按值精确摘除，重复通知不会产生重复条目也不会误删其它房间。`src/notify.py` 新增 `mark_recording_started` / `mark_recording_ended`，钩子落在 `check_subprocess`（ffmpeg 子进程已起 / `finally`）与 `direct_download_stream`（拿到 200 流 / `finally`）；录制从未真正开始（等槽位被放弃、Popen 失败、直下非 200）时结束钩子为空操作，绝不凭空加回。主循环每轮 `_reconcile_monitor_url_set()` 按「已配置未注释 − 已开始录制」整体对账（解析失败的行沿用上一轮状态、暂停态清空），`monitoring` 恒等于列表长度、不再增量维护，`clear_record_info` / `remove_room_from_running` 相应不再扣减计数。
+- **线程交接**：`start_record` 在「本轮真正开始过录制且已结束、等待期未命中停止信号」时直接返回，由主循环下一轮（≤3s）重新拉起监控线程；已开播但尚未开始录制的房间仍由本线程继续探测。原有「录后 30 秒快检 / 常规间隔」等待保留，平台侧请求节奏不变。
+- **回归锁（新增 16 条）**：notify 迁移的幂等 / 不误移除其它房间 / 不凭空加回 / 空 URL 守卫；主循环对账（配置−录制、被注释摘除、关播恢复、跳过行保留、暂停态清空、幂等且就地改写）；真实 `check_subprocess`（录制中移出、结束加回；Popen 失败与放弃槽位保持监控）；真实 `direct_download_stream`（200 移出、非 200 保持）；`start_record` 三态（未开播保持、已开播未录制保持、录过则交接）。`tests/test_regression_main.py` 的磁盘暂停清理用例同步改为「线程退出不改写由监控列表派生的计数」。
+- **并发专项（`tests/test_monitor_url_dynamic.py`，12 条）**：状态迁移 5 条（监控↔录制完整闭环、钩子与对账结论一致、录制期被注释则关播后仍摘除、暂停态不因恢复钩子留下监控假象、单线程 200 轮抖动不漂移）；结构层 1 条（锁探针 + 守卫集合：两个集合与派生计数的每一次写都必须在 `record_state_lock` 内，临界区出口校验互斥与计数派生）；行为层 6 条（8 线程 × 40 轮并发重复开播/重复关播只登记一次、三房间交叉迁移、对账线程与迁移并发、退出清理与关播钩子并存不改写计数、四条持锁路径无死锁）。行为层采样与写侧同锁，避免把「先入录制集合、后出监控列表」的合法中间态误判成违规。
+- **变异验证**：逐项改坏生产实现后对应用例当场转红，随后按原字节还原 —— 去掉 `check_subprocess` 两处钩子、去掉直下两处钩子、对账不再排除录制集合、去掉交接 `return`、去掉 `mark_recording_ended` 的「未开始不加回」守卫；并发专项另做 4 项：去掉开始钩子的锁（结构层精确点名 `recording_url_set.add` / `monitor_url_set.discard` 未持锁）、关播钩子不摘除录制集合（11 条转红，含「临界区出口仍互斥失败」）、对账不再派生 `monitoring`（5 条转红）、开始钩子改回增量扣减（并发重复开播把计数打到 -318）。
+- **真机验证（真实 URL + 真实 ffmpeg，4 轮）**：公网 HLS 测试流「首次拉起」与「主循环重新拉起」两轮 —— 录制期间地址移出监控列表并进入录制集合、录制结束（单次时长上限）后回到监控列表、线程退出且不在 `running_list`；真实抖音直播间（未开播）与「已开播但保存目录建不出来（尚未开始录制）」两轮 —— 地址全程留在监控列表。
+- **验证**：`scripts/run_gates.py` 11 条全绿；`basedpyright` 0 error / 0 warning；`scripts/check_coverage.py` 67 个模块全部达标；全量 `pytest` **6073 passed / 16 skipped**（8 条 `tests/test_ci_retry_action.py` 失败为本机 WSL 未安装分发版、无真实 bash 的环境项，与本次改动无关）。

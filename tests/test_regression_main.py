@@ -26,6 +26,7 @@ import time
 import types
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import MagicMock
 from urllib.parse import urlsplit
 
 import httpx
@@ -33,7 +34,7 @@ import pytest
 
 import i18n
 import main
-from src import spider, stream, utils
+from src import notify, spider, stream, utils
 from src.scheduler import host_of
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -654,14 +655,18 @@ class TestDiskFullPauseCleanupStillRuns:
 
         monkeypatch.setattr(main, "exit_recording", True)
         monkeypatch.setattr(main, "running_list", ["https://room.example/1", "https://room.example/2"])
+        monkeypatch.setattr(main, "monitor_url_set", {"https://room.example/1", "https://room.example/2"})
+        monkeypatch.setattr(main, "recording_url_set", set())
         monkeypatch.setattr(main, "monitoring", 2)
         notify_module.remove_room_from_running("https://room.example/1")
         assert main.running_list == ["https://room.example/2"], "磁盘满暂停期退出的房间未从 running_list 清理"
-        assert main.monitoring == 1, "移除房间时未同步扣减监控计数"
+        # 线程退出不等于停止监控：房间仍属「应被持续监控」，monitoring 恒等于持续监控列表长度，
+        # 暂停态下由主循环每轮对账整体清空（见 _reconcile_monitor_url_set），此处不得再增量扣减。
+        assert main.monitoring == 2, "线程退出不得改写由监控列表派生的监控计数"
         # 幂等：已被 clear_record_info 或上一轮移除的 URL 再次传入为无操作
         notify_module.remove_room_from_running("https://room.example/1")
         assert main.running_list == ["https://room.example/2"]
-        assert main.monitoring == 1
+        assert main.monitoring == 2
         # 空串 URL 不做任何事（守卫保留）
         notify_module.remove_room_from_running("")
         assert main.running_list == ["https://room.example/2"]
@@ -1201,3 +1206,472 @@ class TestPendingMainCatalog:
         # 占位符与关键字实参必须一一对齐，否则 tr 内部格式化失败后静默退回原文模板
         for msgid in self.NEW_MSGIDS:
             assert i18n.tr(msgid, directory="D:/rec") == msgid.replace("{directory}", "D:/rec")
+
+
+# ────────────────────────────────────────────────────────────
+# 持续监控列表随直播间状态动态维护
+# ────────────────────────────────────────────────────────────
+# 用户口径：已开播且已开始录制 → 移出持续监控列表并停止监控；未开播 / 已开播但尚未开始录制 →
+# 保持监控；关播（录制结束）→ 加回监控列表并由主循环重新拉起。
+# 判据是集合成员关系与 monitoring 计数；钩子位置一律用真实 check_subprocess /
+# direct_download_stream / start_record 驱动，只打桩子进程、网络与时钟。
+
+_MONITOR_URL = "https://www.huya.com/16028551"
+_MONITOR_OTHER = "https://live.douyin.com/999"
+
+# start_record 的平台 Cookie 映射表引用的全部全局量（main() 中赋值，import 期不存在）。
+_START_RECORD_COOKIE_GLOBALS = (
+    "dy_cookie",
+    "tiktok_cookie",
+    "ks_cookie",
+    "hy_cookie",
+    "douyu_cookie",
+    "yy_cookie",
+    "bili_cookie",
+    "xhs_cookie",
+    "bigo_cookie",
+    "blued_cookie",
+    "sooplive_cookie",
+    "netease_cookie",
+    "qiandurebo_cookie",
+    "pandatv_cookie",
+    "maoerfm_cookie",
+    "winktv_cookie",
+    "flextv_cookie",
+    "look_cookie",
+    "twitcasting_cookie",
+    "baidu_cookie",
+    "weibo_cookie",
+    "kugou_cookie",
+    "liveme_cookie",
+    "shopee_cookie",
+    "huajiao_cookie",
+)
+
+
+def _pin_monitor_state(monkeypatch: pytest.MonkeyPatch, monitored: set[str], recording: set[str]) -> None:
+    # 监控列表是 main 的模块级状态：必须显式钉死起点，否则同进程前一个用例留下的条目会污染断言。
+    monkeypatch.setattr(main, "monitor_url_set", set(monitored), raising=False)
+    monkeypatch.setattr(main, "recording_url_set", set(recording), raising=False)
+    monkeypatch.setattr(main, "monitoring", len(monitored), raising=False)
+    monkeypatch.setattr(main, "exit_recording", False, raising=False)
+    monkeypatch.setattr(main, "disk_limited", False, raising=False)
+    monkeypatch.setattr(main, "recording_enabled", True, raising=False)
+
+
+class TestMonitorUrlReconcile:
+    # 主循环每轮按「已配置未注释 − 已开始录制」整体对账，幂等自愈。
+
+    def test_reconcile_is_config_minus_recording(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL, _MONITOR_OTHER}, {_MONITOR_OTHER})
+
+        main._reconcile_monitor_url_set({_MONITOR_URL, _MONITOR_OTHER}, set(), set())
+
+        assert main.monitor_url_set == {_MONITOR_URL}, "已开始录制的房间不得占用持续监控位"
+        assert main.recording_url_set == {_MONITOR_OTHER}
+        assert main.monitoring == 1
+
+    def test_reconcile_drops_commented_and_restores_ended_recording(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL}, set())
+
+        main._reconcile_monitor_url_set({_MONITOR_URL, _MONITOR_OTHER}, {_MONITOR_OTHER}, set())
+        assert main.monitor_url_set == {_MONITOR_URL}, "被注释的房间不得继续占用持续监控位"
+
+        # 关播：录制集合已空，同一房间在下一轮对账即回到监控列表
+        main._reconcile_monitor_url_set({_MONITOR_URL, _MONITOR_OTHER}, set(), set())
+        assert main.monitor_url_set == {_MONITOR_URL, _MONITOR_OTHER}
+        assert main.monitoring == 2
+
+    def test_reconcile_keeps_skipped_lines(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # 本轮解析失败的行既不证明仍在配置、也不证明被注释：沿用上一轮成员关系，不得误移除。
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL, _MONITOR_OTHER}, set())
+
+        main._reconcile_monitor_url_set({_MONITOR_URL}, set(), {_MONITOR_OTHER})
+
+        assert main.monitor_url_set == {_MONITOR_URL, _MONITOR_OTHER}
+
+    @pytest.mark.parametrize("paused_flag", ["exit_recording", "disk_limited", "recording_enabled"])
+    def test_reconcile_clears_when_paused(self, monkeypatch: pytest.MonkeyPatch, paused_flag: str) -> None:
+        # 暂停态本轮不会拉起任何房间：列表清空，monitoring 归零（与线程全部退出后的既有口径一致）。
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL}, set())
+        monkeypatch.setattr(main, paused_flag, paused_flag != "recording_enabled")
+
+        main._reconcile_monitor_url_set({_MONITOR_URL}, set(), set())
+
+        assert main.monitor_url_set == set()
+        assert main.monitoring == 0
+
+    def test_reconcile_is_idempotent_and_keeps_the_same_set_object(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL}, set())
+        original = main.monitor_url_set
+
+        for _ in range(3):
+            main._reconcile_monitor_url_set({_MONITOR_URL}, set(), set())
+
+        assert main.monitor_url_set is original, "必须就地改写：其它模块与线程按同一对象读取监控列表"
+        assert main.monitor_url_set == {_MONITOR_URL}
+        assert main.monitoring == 1
+
+
+class TestMonitorUrlRecordingHooks:
+    # 录制真正开始 / 结束的判定点落在真实录制函数内部：ffmpeg 子进程已起、直下拿到 200 流。
+
+    def test_check_subprocess_removes_url_while_recording_and_restores_it(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL, _MONITOR_OTHER}, set())
+        during: dict[str, Any] = {}
+
+        class _Popen(_PopenStub):
+            poll_results = [None, 0]
+            rc = 0
+
+            def poll(self) -> int | None:
+                result = super().poll()
+                if result is None:
+                    # 守护循环每轮 poll 一次：此刻 ffmpeg 仍在跑 = 录制进行中
+                    during["state"] = (set(main.monitor_url_set), set(main.recording_url_set), main.monitoring)
+                return result
+
+        _prime_check_subprocess(monkeypatch, _Popen, out_ts="")
+        out = tmp_path / "主播_2026-09-23_00-00-00.ts"
+        out.write_bytes(b"\x00" * 4096)
+
+        assert (
+            main.check_subprocess(
+                "主播名",
+                _MONITOR_URL,
+                ["ffmpeg", "-i", "http://hs.hls.huya.com/src/x.m3u8", str(out)],
+                "TS",
+                None,
+                platform="虎牙直播",
+            )
+            is False
+        )
+
+        assert during["state"] == ({_MONITOR_OTHER}, {_MONITOR_URL}, 1), (
+            "录制进行中该房间必须移出持续监控列表，且不得影响其它直播间的监控"
+        )
+        assert main.monitor_url_set == {_MONITOR_URL, _MONITOR_OTHER}, "录制结束后房间必须回到持续监控列表"
+        assert main.recording_url_set == set()
+        assert main.monitoring == 2
+
+    def test_check_subprocess_keeps_url_monitored_when_ffmpeg_never_starts(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # 已开播但尚未开始录制（ffmpeg 起不来）：房间必须继续留在持续监控列表。
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL}, set())
+
+        class _Popen(_PopenStub):
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                raise OSError("ffmpeg 二进制缺失")
+
+        _prime_check_subprocess(monkeypatch, _Popen, out_ts="")
+
+        with pytest.raises(OSError):
+            main.check_subprocess(
+                "主播名", _MONITOR_URL, ["ffmpeg", "-i", "http://x/y.m3u8", str(tmp_path / "out.ts")], "TS"
+            )
+
+        assert main.monitor_url_set == {_MONITOR_URL}
+        assert main.recording_url_set == set()
+        assert main.monitoring == 1
+
+    def test_check_subprocess_keeps_url_monitored_when_slot_wait_is_abandoned(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # 等录制槽位期间命中停止信号：录制从未开始，房间保持监控。
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL}, set())
+        _prime_check_subprocess(monkeypatch, _PopenStub, out_ts="")
+        monkeypatch.setattr(
+            main,
+            "recording_semaphore",
+            types.SimpleNamespace(acquire=lambda timeout=None: False, release=lambda: None),
+        )
+        monkeypatch.setattr(main, "url_comments", {_MONITOR_URL})
+
+        assert (
+            main.check_subprocess("主播名", _MONITOR_URL, ["ffmpeg", "-i", "x", str(tmp_path / "out.ts")], "TS") is True
+        )
+
+        assert main.monitor_url_set == {_MONITOR_URL}
+        assert main.recording_url_set == set()
+        assert main.monitoring == 1
+
+    @staticmethod
+    def _install_httpx(
+        monkeypatch: pytest.MonkeyPatch, status_code: int, chunks: list[bytes], during: dict[str, Any]
+    ) -> None:
+        # 直下路径只走到 httpx.Client().stream(...)：替身必须实现 with 协议与 iter_bytes。
+        # 快照在 iter_bytes 里取——此刻响应体已开始写入文件，即「录制真正开始」之后。
+        class _Resp:
+            def __init__(self) -> None:
+                # status_code 由用例给定：200 = 拿到流；非 200 在生产实现里直接 return False
+                self.status_code = status_code
+
+            def __enter__(self) -> "_Resp":
+                return self
+
+            def __exit__(self, *args: Any) -> None:
+                return None
+
+            def iter_bytes(self, chunk_size: int) -> Any:
+                during["state"] = (set(main.monitor_url_set), set(main.recording_url_set), main.monitoring)
+                return iter(chunks)
+
+        class _Client:
+            # 构造参数（timeout / verify / proxy / trust_env）一律不校验：本组用例只关心监控列表迁移
+            def __init__(self, **kwargs: Any) -> None:
+                return None
+
+            def __enter__(self) -> "_Client":
+                return self
+
+            def __exit__(self, *args: Any) -> None:
+                return None
+
+            def stream(self, method: str, url: str, **kwargs: Any) -> _Resp:
+                return _Resp()
+
+        # httpx 是全进程共享的三方模块本体 → 按约定改走浅拷贝替身
+        httpx_shim = types.SimpleNamespace(**vars(httpx))
+        httpx_shim.Client = cast(Any, _Client)
+        monkeypatch.setattr(main, "httpx", httpx_shim)
+
+    def test_direct_download_removes_url_only_while_stream_is_open(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL, _MONITOR_OTHER}, set())
+        during: dict[str, Any] = {}
+        self._install_httpx(monkeypatch, 200, [b"\x00" * 2048], during)
+        # 请求头与 UA 只为真实发请求而构造，这里不关心内容；响应体须 >= _MIN_VALID_RECORD_BYTES
+        monkeypatch.setattr(main, "get_record_headers", lambda *a, **k: None)
+        monkeypatch.setattr(main, "get_record_user_agent", lambda *a, **k: None)
+
+        assert (
+            main.direct_download_stream(
+                "http://cdn.example/live.flv", str(tmp_path / "out.flv"), "主播", _MONITOR_URL, "花椒直播"
+            )
+            is True
+        )
+
+        assert during["state"] == ({_MONITOR_OTHER}, {_MONITOR_URL}, 1), "直下拿到 200 流即录制开始，必须移出监控列表"
+        assert main.monitor_url_set == {_MONITOR_URL, _MONITOR_OTHER}
+        assert main.recording_url_set == set()
+        assert main.monitoring == 2
+
+    def test_direct_download_non_200_never_stops_monitoring(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL}, set())
+        during: dict[str, Any] = {}
+        self._install_httpx(monkeypatch, 403, [], during)
+        # 403 在生产实现里直接 return False：录制从未开始，iter_bytes 不会被调用
+        monkeypatch.setattr(main, "get_record_headers", lambda *a, **k: None)
+        monkeypatch.setattr(main, "get_record_user_agent", lambda *a, **k: None)
+
+        assert (
+            main.direct_download_stream(
+                "http://cdn.example/live.flv", str(tmp_path / "out.flv"), "主播", _MONITOR_URL, "花椒直播"
+            )
+            is False
+        )
+
+        assert during == {}, "非 200 不得进入录制，房间必须继续留在持续监控列表"
+        assert main.monitor_url_set == {_MONITOR_URL}
+        assert main.recording_url_set == set()
+
+
+def _prime_start_record_for_monitor(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    port_info: dict[str, Any],
+    real_url: str,
+    rounds: list[Any],
+    check_subprocess: Any,
+) -> None:
+    # 装配 start_record 单轮运行所需的模块全局（与 tests/test_record_watchdog.py::_prime_start_record
+    # 同一组键）：只打桩网络层与 ffmpeg 执行层，状态机与监控列表迁移一律走生产实现。
+    plain: dict[str, Any] = {
+        # 三信号开关全取「正常录制」一侧：停止/注释由各用例自己改写，否则线程会在首轮就退出
+        "exit_recording": False,
+        "recording_enabled": True,
+        # 录制状态与配置回写容器一律空起点：上一个用例的残留条目会混进断言
+        "recording": set(),
+        "recording_time_list": {},
+        "record_state_lock": threading.Lock(),
+        "need_update_line_list": [],
+        "not_record_list": [],
+        "error_window": [],
+        "url_comments": set(),
+        "running_list": [],
+        # 调度器置 None：跳过熔断预检与并发槽，聚焦状态机本身
+        "scheduler": None,
+        "auto_update_anchor_name": False,
+        "show_url": False,
+        # 推送全关：避免起真实推送线程；「是否只监控不录制」保持关闭
+        "live_status_push": False,
+        "begin_show_push": False,
+        "over_show_push": False,
+        "over_push_message_text": "",
+        "begin_push_message_text": "",
+        "disable_record": False,
+        "push_check_seconds": 0,
+        # 产物形态：TS 非分段（默认分支），转码与字幕线程都不起
+        "create_time_file": False,
+        "converts_to_mp4": False,
+        "delete_origin_file": False,
+        "custom_script": "",
+        # 落盘一律进 tmp_path，绝不写仓库目录
+        "video_save_path": "",
+        "folder_by_author": False,
+        "folder_by_time": False,
+        "folder_by_title": False,
+        "filename_by_title": False,
+        "default_path": str(tmp_path),
+        "enable_https_recording": False,
+        "loop_time": False,
+        # 轮末等待取 0~5 秒且 sleep 被替身吃掉：轮次推进不耗真实时间
+        "delay_default": 0,
+        "video_save_type": "TS",
+        "split_video_by_time": False,
+        "split_time": "600",
+        # 代理与海外名单置空：不走代理改写与海外超时分支
+        "proxy_addr": "",
+        "proxy_addr_bak": "",
+        "enable_proxy_platform_list": [],
+        "extra_enable_proxy_platform_list": [],
+        "OVERSEAS_PLATFORM_HOST": [],
+        "color_obj": MagicMock(),
+        "create_var": {},
+    }
+    for name, value in plain.items():
+        monkeypatch.setattr(main, name, value, raising=False)
+    # 平台 Cookie 映射表在 start_record 里无条件构造，缺键即 NameError
+    for cookie in _START_RECORD_COOKIE_GLOBALS:
+        monkeypatch.setattr(main, cookie, "", raising=False)
+
+    def _resolve(*args: Any, **kwargs: Any) -> tuple[str, dict[str, Any], None, str]:
+        # 每轮探测前先快照监控列表：用来断言「该房间每一轮都还在/不在持续监控列表」
+        rounds.append((set(main.monitor_url_set), set(main.recording_url_set)))
+        if len(rounds) >= 2:
+            # 交接失效（变异）时线程会回到探测：第二轮置退出标志，保证用例不会死循环。
+            setattr(main, "exit_recording", True)
+        return ("抖音直播", port_info, None, "")
+
+    monkeypatch.setattr(main, "_resolve_platform_stream", _resolve)
+    monkeypatch.setattr(main, "select_source_url", lambda *a, **k: real_url)
+    monkeypatch.setattr(main, "get_record_headers", lambda *a, **k: None)
+    monkeypatch.setattr(main, "get_record_user_agent", lambda *a, **k: None)
+    monkeypatch.setattr(main, "check_subprocess", check_subprocess)
+    monkeypatch.setattr(main, "record_success", lambda key=None: None)
+    monkeypatch.setattr(main, "record_error", lambda key=None: None)
+    monkeypatch.setattr(main, "time", _time_shim(sleep=lambda seconds: None))
+
+
+class TestStartRecordMonitorHandoff:
+    # 房间线程的三种状态：未开播 / 已开播但尚未开始录制 → 本线程继续探测；真正录过 → 交接退出。
+
+    @staticmethod
+    def _live_port_info() -> dict[str, Any]:
+        return {"is_live": True, "anchor_name": "主播名", "title": "", "actual_quality": None}
+
+    def test_offline_room_stays_monitored(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL, _MONITOR_OTHER}, set())
+        rounds: list[Any] = []
+        checks: list[str] = []
+
+        def _check(*args: Any, **kwargs: Any) -> bool:
+            checks.append("called")
+            return False
+
+        _prime_start_record_for_monitor(
+            monkeypatch,
+            tmp_path,
+            port_info={"is_live": False, "anchor_name": "主播名", "title": ""},
+            real_url="http://cdn/x.flv",
+            rounds=rounds,
+            check_subprocess=_check,
+        )
+
+        main.start_record(("原画", _MONITOR_URL, "主播名"), 1)
+
+        assert checks == [], "未开播不得启动录制"
+        assert rounds and all(state == ({_MONITOR_URL, _MONITOR_OTHER}, set()) for state in rounds), (
+            "未开播的房间必须全程留在持续监控列表"
+        )
+        assert main.monitor_url_set == {_MONITOR_URL, _MONITOR_OTHER}
+
+    def test_live_room_whose_recording_never_starts_keeps_monitoring(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # 已开播但尚未开始录制（ffmpeg 起不来）：线程继续探测，不得交接退出。
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL, _MONITOR_OTHER}, set())
+        rounds: list[Any] = []
+
+        def _check(*args: Any, **kwargs: Any) -> bool:
+            raise OSError("ffmpeg 二进制缺失")
+
+        _prime_start_record_for_monitor(
+            monkeypatch,
+            tmp_path,
+            port_info=self._live_port_info(),
+            real_url="http://cdn/x.flv",
+            rounds=rounds,
+            check_subprocess=_check,
+        )
+
+        main.start_record(("原画", _MONITOR_URL, "主播名"), 1)
+
+        assert len(rounds) == 2, "已开播但尚未开始录制的房间必须由本线程继续探测"
+        assert all(state == ({_MONITOR_URL, _MONITOR_OTHER}, set()) for state in rounds)
+
+    def test_room_that_recorded_is_removed_then_handed_back(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _pin_monitor_state(monkeypatch, {_MONITOR_URL, _MONITOR_OTHER}, set())
+        rounds: list[Any] = []
+        during: list[Any] = []
+
+        def _check(
+            record_name: str,
+            record_url: str,
+            ffmpeg_command: list[str],
+            record_save_type: str,
+            custom_script: str | None,
+            platform: str | None = None,
+            danmaku_args: Any = None,
+        ) -> bool:
+            # 模拟「ffmpeg 已起 = 录制真正开始」与「录制结束」两个时刻；迁移用生产实现，不自写逻辑
+            notify.mark_recording_started(record_url)
+            during.append((set(main.monitor_url_set), set(main.recording_url_set), main.monitoring))
+            notify.mark_recording_ended(record_url)
+            return False
+
+        _prime_start_record_for_monitor(
+            monkeypatch,
+            tmp_path,
+            port_info=self._live_port_info(),
+            real_url="http://cdn/x.flv",
+            rounds=rounds,
+            check_subprocess=_check,
+        )
+
+        main.start_record(("原画", _MONITOR_URL, "主播名"), 1)
+
+        assert len(rounds) == 1, "录制真正开始并结束后，线程必须交接给主循环重新拉起，不得自行回到探测"
+        assert during == [({_MONITOR_OTHER}, {_MONITOR_URL}, 1)], "录制期间该房间必须移出监控列表"
+        assert main.monitor_url_set == {_MONITOR_URL, _MONITOR_OTHER}, "关播后房间必须回到持续监控列表"
+        assert main.recording_url_set == set()
+        assert main.monitoring == 2
+
+        # 重复开播/关播：主循环重新拉起的新线程再来一轮，列表不得出现重复条目或计数漂移
+        rounds.clear()
+        during.clear()
+        main.start_record(("原画", _MONITOR_URL, "主播名"), 2)
+
+        assert len(rounds) == 1
+        assert during == [({_MONITOR_OTHER}, {_MONITOR_URL}, 1)]
+        assert main.monitor_url_set == {_MONITOR_URL, _MONITOR_OTHER}
+        assert main.monitoring == 2

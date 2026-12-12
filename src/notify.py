@@ -20,7 +20,8 @@ from src.video_postprocess import get_startup_info
 # 负责：多渠道直播状态推送（push_message）、录后自定义脚本执行（run_script）、线程安全的
 # 错误/成功计数（record_error / record_success）、按错误率动态调整并发（现委托
 # ConcurrencyScheduler 的自适应调速循环）、清理单个直播间的录制状态（clear_record_info）、
-# 房间线程退出时从运行列表移除该房间（remove_room_from_running）。
+# 房间线程退出时从运行列表移除该房间（remove_room_from_running）、录制开始/结束时在
+# 持续监控列表与录制集合之间迁移房间（mark_recording_started / mark_recording_ended）。
 #
 # 这些函数读写的都是 main 的配置与运行时全局变量（推送渠道、录制状态集合、错误率窗口、
 # 并发信号量），故通过 `import main` 在运行时惰性读写：状态在 main 与各模块间实时共享，
@@ -307,7 +308,9 @@ def adjust_max_request() -> None:
     main.scheduler.adjust_loop()
 
 
-# 清理 record_name 的录制状态；若 record_url 已被注释则从运行列表移除并把监控计数减一。
+# 清理 record_name 的录制状态；若 record_url 已被注释则从运行列表移除。
+# 监控计数不再在此增量扣减：monitoring 恒等于持续监控列表长度（见 mark_recording_started 与
+# main.py 的每轮对账），被注释的房间由对账按配置状态摘除，避免两套口径互相漂移。
 def clear_record_info(record_name: str, record_url: str) -> None:
     with main.record_state_lock:
         main.recording.discard(record_name)
@@ -315,18 +318,18 @@ def clear_record_info(record_name: str, record_url: str) -> None:
         main.recording_time_list.pop(record_name, None)
         if record_url in main.url_comments and record_url in main.running_list:
             main.running_list.remove(record_url)
-            main.monitoring -= 1
             main.color_obj.print_colored(
                 i18n.tr("[{record_name}]已经从录制列表中移除\n", record_name=record_name), main.color_obj.YELLOW
             )
 
 
-# 房间线程退出时从运行列表移除 record_url 并把监控计数减一（幂等：已被 clear_record_info 移除
-# 时为无操作）。
+# 房间线程退出时从运行列表移除 record_url（幂等：已被 clear_record_info 移除时为无操作）。
 # 不按 exit_recording 分流的原因：该标志在磁盘满暂停（main.py 磁盘限制块）时同样置位，若据此跳过
 # 清理，暂停期退出的线程会让 URL 永久残留在 running_list，空间恢复后主循环的「not in running_list」
 # 拉起条件恒假、所有房间不再被拉起。真进程退出路径（safe_exit）上多跑一次无害，故一律在
 # record_state_lock 内幂等执行。
+# 线程退出不等于停止监控：录制结束后交接给主循环重新拉起的房间仍属「应被持续监控」，
+# 其在 monitor_url_set 中的成员关系由 main.py 每轮对账按配置与录制状态裁决，故此处不碰监控集合。
 def remove_room_from_running(record_url: str) -> None:
     # 兜底清理：覆盖「停止录制」（recording_enabled=False）、磁盘满暂停与线程意外退出路径——
     # 线程退出后运行列表若残留该 URL，主循环会误判「仍在运行」而不再重新拉起，
@@ -336,4 +339,29 @@ def remove_room_from_running(record_url: str) -> None:
     with main.record_state_lock:
         if record_url in main.running_list:
             main.running_list.remove(record_url)
-            main.monitoring -= 1
+
+
+# 录制真正开始（ffmpeg 子进程已起 / 直下拿到 200 流）：URL 移出持续监控列表并停止监控。
+# 幂等：重复开播通知或同一轮重复调用只登记一次，monitoring 由集合长度派生、不会被二次扣减；
+# 按值 discard 只会摘掉这一个房间，不影响其它直播间的监控。
+def mark_recording_started(record_url: str) -> None:
+    if not record_url:
+        return
+    with main.record_state_lock:
+        main.recording_url_set.add(record_url)
+        main.monitor_url_set.discard(record_url)
+        main.monitoring = len(main.monitor_url_set)
+
+
+# 录制结束（关播 / 录制失败 / 被中断）：URL 回到持续监控列表，由主循环重新拉起监控线程。
+# 幂等且不凭空加回：录制从未真正开始（等槽位被放弃、Popen 失败、直下非 200）时录制集合里没有
+# 该 URL，直接返回，绝不把一个本就不在监控列表里的地址加回去；重复关播通知同理为无操作。
+def mark_recording_ended(record_url: str) -> None:
+    if not record_url:
+        return
+    with main.record_state_lock:
+        if record_url not in main.recording_url_set:
+            return
+        main.recording_url_set.discard(record_url)
+        main.monitor_url_set.add(record_url)
+        main.monitoring = len(main.monitor_url_set)

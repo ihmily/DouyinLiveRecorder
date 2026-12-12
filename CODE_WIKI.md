@@ -1707,6 +1707,8 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 > **本节索引**：以下条目的逐字正文已于 2026-10-31 迁入 [归档卷](docs/changelog/code-wiki-history-zh.md) 的「迁入：当前发布周期」一节；本节仅保留标题索引，按标题原文可在归档卷检索。
 >
 
+### v4.9.0 (2026-12-12) — 持续监控列表随直播间状态动态维护：新增 `monitor_url_set` / `recording_url_set` 与录制开始/结束钩子，已开播且已开始录制的房间移出监控、关播后加回并由主循环重新拉起，`monitoring` 改由列表长度派生；新增 16 条回归锁、12 条并发专项用例与 4 轮真机验证，正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
+
 ### v4.9.0 (2026-12-08) — CI 发布/打包 job 的 `.[build]` 安装加自证：注释写明「不退回裸 `pip install .`」，各增 `python -m maturin --version` 步，并新增 `tests/test_ci_build_extra.py` 4 条锁（版本区间同源 / 显式安装 / 自证步 / 禁裸安装），正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)
 
 ### v4.9.0 (2026-12-08) — `[build]` extra 显式列入 `maturin>=1.9,<2.0`（与 `[build-system] requires` 同源）：`pip install -e ".[build]"` 可一次装齐 PyInstaller + Rust 构建后端，uv.lock / egg-info 同步重生成，正文见 [归档卷](docs/changelog/code-wiki-history-zh.md)

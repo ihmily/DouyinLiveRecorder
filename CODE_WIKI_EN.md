@@ -1622,6 +1622,8 @@ python scripts/smoke_test.py -c scripts/smoke_web.json -r smoke_report.html -f h
 > **Section index**: the verbatim bodies below were moved to the [archive volume](docs/changelog/code-wiki-history-en.md) ("Imported: current release window") on 2026-10-31; this section keeps only the heading index. Search the archive by the original heading text.
 >
 
+### v4.9.0 (2026-12-12) - Continuous monitoring list maintained by room state: new `monitor_url_set` / `recording_url_set` plus recording-start/end hooks; a room that is live and already recording leaves the list, is re-added once it goes offline and re-spawned by the main loop, and `monitoring` is derived from the list length; 16 new regression locks, a 12-case concurrency suite and 4 real-URL runs; full body in the [archive](docs/changelog/code-wiki-history-en.md)
+
 ### v4.9.0 (2026-12-08) - CI release/packaging `.[build]` install made self-checking: comments state why a bare `pip install .` is forbidden, each job gains `python -m maturin --version`, and `tests/test_ci_build_extra.py` adds 4 locks (same version range / explicit install / probe step / no bare install); full body in the [archive](docs/changelog/code-wiki-history-en.md)
 
 ### v4.9.0 (2026-12-08) - `maturin>=1.9,<2.0` explicitly listed in the `[build]` extra (same range as `[build-system] requires`): `pip install -e ".[build]"` installs PyInstaller plus the Rust build backend, with uv.lock / egg-info regenerated; full body in the [archive](docs/changelog/code-wiki-history-en.md)

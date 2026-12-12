@@ -10,6 +10,7 @@
 import io
 import shlex
 import sys
+import threading
 import time
 from collections.abc import Generator
 from pathlib import Path
@@ -109,3 +110,82 @@ def test_run_script_uses_safe_split_not_shell(log_capture: io.StringIO) -> None:
     notify.run_script('echo "unterminated')
     log_text = log_capture.getvalue()
     assert "脚本命令解析失败" in log_text
+
+
+# ────────────────────────────────────────────────────────────
+# 持续监控列表随直播间状态动态维护：录制开始移出、录制结束加回
+# ────────────────────────────────────────────────────────────
+# 判据是集合成员关系与 monitoring 计数（不是调用形状）：
+#   ① 已开播且已开始录制 → 移出持续监控列表（停止监控）；
+#   ② 关播（录制结束）→ 加回持续监控列表（恢复监控）；
+#   ③ 重复开播/关播通知不得产生重复条目、不得二次扣减、不得凭空加回或误移除其它房间。
+
+_ROOM_A = "https://live.douyin.com/111"
+_ROOM_B = "https://www.huya.com/222"
+
+
+def _pin_monitor_state(monkeypatch: pytest.MonkeyPatch, monitored: set[str], recording: set[str]) -> None:
+    # 监控列表是 main 的模块级状态：必须显式钉死起点，否则同进程前一个用例留下的条目会污染断言。
+    monkeypatch.setattr(main, "monitor_url_set", set(monitored), raising=False)
+    monkeypatch.setattr(main, "recording_url_set", set(recording), raising=False)
+    monkeypatch.setattr(main, "monitoring", len(monitored), raising=False)
+    monkeypatch.setattr(main, "record_state_lock", threading.Lock(), raising=False)
+
+
+def test_recording_start_removes_url_and_end_restores_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    _pin_monitor_state(monkeypatch, {_ROOM_A, _ROOM_B}, set())
+
+    notify.mark_recording_started(_ROOM_A)
+    assert main.monitor_url_set == {_ROOM_B}, "已开始录制的房间必须移出持续监控列表"
+    assert main.recording_url_set == {_ROOM_A}
+    assert main.monitoring == 1
+
+    notify.mark_recording_ended(_ROOM_A)
+    assert main.monitor_url_set == {_ROOM_A, _ROOM_B}, "关播后房间必须回到持续监控列表"
+    assert main.recording_url_set == set()
+    assert main.monitoring == 2
+
+
+def test_repeated_notifications_are_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
+    _pin_monitor_state(monkeypatch, {_ROOM_A, _ROOM_B}, set())
+
+    notify.mark_recording_started(_ROOM_A)
+    notify.mark_recording_started(_ROOM_A)
+    assert main.monitor_url_set == {_ROOM_B}
+    assert main.monitoring == 1, "重复开播通知不得二次扣减监控计数"
+
+    notify.mark_recording_ended(_ROOM_A)
+    notify.mark_recording_ended(_ROOM_A)
+    assert main.monitor_url_set == {_ROOM_A, _ROOM_B}
+    assert main.monitoring == 2, "重复关播通知不得产生重复条目或重复计数"
+
+
+def test_recording_end_without_start_never_resurrects_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 录制从未真正开始（等槽位被放弃 / ffmpeg 起不来 / 直下非 200）：房间本就还在监控列表里，
+    # 结束钩子必须是空操作，绝不把一个不在监控列表里的地址凭空加回去。
+    _pin_monitor_state(monkeypatch, {_ROOM_B}, set())
+
+    notify.mark_recording_ended(_ROOM_A)
+
+    assert main.monitor_url_set == {_ROOM_B}
+    assert main.recording_url_set == set()
+    assert main.monitoring == 1
+
+
+def test_transitions_only_touch_the_given_room(monkeypatch: pytest.MonkeyPatch) -> None:
+    _pin_monitor_state(monkeypatch, {_ROOM_A, _ROOM_B}, set())
+
+    notify.mark_recording_started(_ROOM_A)
+    assert _ROOM_B in main.monitor_url_set, "一个房间开始录制不得误移除其它直播间的监控"
+    notify.mark_recording_ended(_ROOM_A)
+    assert _ROOM_B in main.monitor_url_set
+
+
+def test_empty_url_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    _pin_monitor_state(monkeypatch, {_ROOM_A}, set())
+
+    notify.mark_recording_started("")
+    notify.mark_recording_ended("")
+
+    assert main.monitor_url_set == {_ROOM_A}
+    assert main.recording_url_set == set()

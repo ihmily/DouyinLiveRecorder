@@ -124,6 +124,8 @@ from src.logger import set_room_context
 from src.notify import (
     adjust_max_request,
     clear_record_info,
+    mark_recording_ended,
+    mark_recording_started,
     push_message,
     record_error,
     record_success,
@@ -203,8 +205,15 @@ platforms: str = (
 
 # 录制状态管理
 recording: set[str] = set()  # 正在录制的直播间集合
-monitoring: int = 0  # 正在监控的直播间数量
+monitoring: int = 0  # 正在监控的直播间数量（恒等于 monitor_url_set 长度，不再增量维护）
 running_list: list[str] = []  # 正在运行的 URL 列表
+# 持续监控列表：应被持续探测直播间状态的 URL（未开播 / 已开播但尚未开始录制）。
+# 录制真正开始（ffmpeg 子进程已起 / 直下拿到 200 流）即移出并停止监控；关播（录制结束）后加回，
+# 由主循环重新拉起监控线程。用 set 而非 list：add/discard 天然幂等，重复开播/关播通知既不会产生
+# 重复条目，也不会按值误删其它房间；monitoring 由本集合长度派生，不存在增量漂移。
+monitor_url_set: set[str] = set()
+# 已开始录制、已移出持续监控列表的 URL（与 monitor_url_set 互斥）。
+recording_url_set: set[str] = set()
 recording_time_list: dict[str, list[datetime.datetime | str]] = {}  # [开始时间, 设置画质, 实际画质]
 exit_recording: bool = False  # 退出标志
 # 磁盘空间不足导致的「录制暂停」标志：与 exit_recording（进程级退出意图，不复位）不同，
@@ -823,6 +832,10 @@ def direct_download_stream(
                     downloaded = 0
                     chunk_size = 1024 * 16
 
+                    # 拿到 200 流 = 录制真正开始：URL 移出持续监控列表并停止监控（幂等，见 notify）。
+                    # 非 200 在上方已 return，不会走到这里，房间继续留在持续监控列表里。
+                    mark_recording_started(live_url)
+
                     for chunk in response.iter_bytes(chunk_size):
                         if live_url in url_comments or exit_recording or not recording_enabled:
                             # f-string 直传 print_colored 提取器扫不到（盲区①），先查表后插值才能被目录命中
@@ -865,6 +878,9 @@ def direct_download_stream(
         )
         return False
     finally:
+        # 录制结束（正常收尾 / 中断 / 异常 / 非 200）一律回到持续监控列表，由主循环重新拉起；
+        # 录制从未真正开始时该调用为无操作（见 mark_recording_ended）。
+        mark_recording_ended(live_url)
         # 仅在「open 已创建文件但一个字节都没写」时删除（判据与理由见函数头注释）
         if _downloaded == 0:
             try:
@@ -1172,6 +1188,10 @@ def check_subprocess(
 
         register_ffmpeg_process(process)
 
+        # ffmpeg 子进程已起 = 录制真正开始：URL 移出持续监控列表并停止监控（幂等，见 notify）。
+        # 此前「等录制槽位 / Popen 失败」都还没开始录制，房间必须继续留在持续监控列表里。
+        mark_recording_started(record_url)
+
         subs_file_path = save_file_path.rsplit(".", maxsplit=1)[0]
 
         # SRT 前缀须与真实文件名对齐：剥离 _%03d / _%02d 占位符（未命中即空操作），
@@ -1402,6 +1422,9 @@ def check_subprocess(
     finally:
         # 无论正常结束、提前中断还是异常，都必须归还录制槽位；泄漏累积到上限会让所有后续录制饿死。
         _rec_sem.release()
+        # 录制结束（含停滞 / 被注释 / 异常 / Popen 失败）一律回到持续监控列表，由主循环重新拉起
+        # 监控线程；录制从未真正开始时该调用为无操作（见 mark_recording_ended）。
+        mark_recording_ended(record_url)
         # 无条件停采集器；stop() 自带 _stop_called 幂等，与各早退分支重复调用安全。
         if danmaku_collector is not None:
             danmaku_collector.stop()
@@ -4648,6 +4671,11 @@ def start_record(
                     x = x + 60
                     color_obj.print_colored("\r瞬时错误太多,延迟加60秒", color_obj.YELLOW)
 
+                # 本轮是否真正开始过录制：录制期间该房间已移出持续监控列表（停止监控），结束后
+                # 由 mark_recording_ended 加回。已开播但尚未开始录制（等槽位 / Popen 失败 /
+                # 无可用流地址）的房间走不到这里，必须由本线程继续探测。
+                _recorded_this_round = record_finished
+
                 # 录制结束后 30 秒内快速复检一次，减少卡顿/短暂重开造成的漏录，之后回归配置间隔
                 if record_finished:
                     count_time_end = time.time() - count_time
@@ -4658,8 +4686,10 @@ def start_record(
 
                 # 逐秒递减等待，三信号（URL 被注释 / 退出标志 / 停止录制）任一命中即打断，
                 # 立即回到循环顶；只查 recording_enabled 会让线程耗完整个周期才响应。
+                _stop_signal = False
                 while x:
                     if record_url in url_comments or exit_recording or not recording_enabled:
+                        _stop_signal = True
                         break
                     x = x - 1
                     if loop_time:
@@ -4667,6 +4697,11 @@ def start_record(
                     time.sleep(1)
                 if loop_time:
                     print("\r检测直播间中...", end="")
+                # 交接：本轮真正开始过录制且已结束，线程不再回到探测（录制期间已停止监控），
+                # 房间交回主循环按持续监控列表重新拉起。停止信号命中时不交接——主循环本轮不会
+                # 拉起该房间，线程照常退出即可。
+                if _recorded_this_round and not _stop_signal:
+                    return
         except Exception as e:
             logger.error(
                 i18n.tr(
@@ -4907,6 +4942,30 @@ try:
             print("System Proxy: http://{}:{}".format(proxy_info.ip, proxy_info.port))
 except Exception as err:
     print("An unexpected error occurred:", err)
+
+
+# 按本轮解析结果对账持续监控列表（幂等、自愈）：列表 = 已配置且未注释 − 已开始录制。
+#   - 已开播且已开始录制的房间在 recording_url_set 里，不占监控位（录制期间停止监控）；
+#   - 关播（录制结束）后录制集合摘除即自动回到列表，主循环随后重新拉起监控线程；
+#   - 本轮解析失败/被跳过的行既不证明仍在配置、也不证明被注释，沿用上一轮成员关系（与主循环
+#     running_snapshot 归并同一口径，避免把一次解析抖动当成「用户把这一行注释掉了」）；
+#   - 暂停态（退出标志 / 磁盘满 / 停止录制）本轮不会拉起任何房间，列表随之清空。
+# 整体重算而非增量增减：重复开播/关播通知或状态抖动都不会留下重复条目，monitoring 也不漂移。
+def _reconcile_monitor_url_set(seen_urls: set[str], comments: set[str], skipped_urls: set[str]) -> None:
+    global monitoring
+    with record_state_lock:
+        if exit_recording or disk_limited or not recording_enabled:
+            monitor_url_set.clear()
+        else:
+            _should_monitor = {url for url in seen_urls if url not in comments and url not in recording_url_set}
+            # 解析失败的行沿用上一轮状态；录制中的地址仍不占监控位。
+            _should_monitor.update(
+                url for url in monitor_url_set if url in skipped_urls and url not in recording_url_set
+            )
+            # 就地改写而非重新绑定：其它模块与线程按 main.monitor_url_set 取同一对象。
+            monitor_url_set.clear()
+            monitor_url_set.update(_should_monitor)
+        monitoring = len(monitor_url_set)
 
 
 # 程序主入口（CLI 直跑与 web.py 守护线程共用）：校验 ffmpeg 后死循环「热加载 config.ini →
@@ -5463,16 +5522,16 @@ def main(non_interactive: bool = False) -> None:
             # 配置行一个字没变」）。被跳过的行既不证明被注释、也不证明被移除，必须豁免归并。
             _unparsed_lines: set[str] = set()
             _skipped_urls: set[str] = set()
-            # monitoring 只由「拉起 +1 / 线程退出 -1」增量维护，没有「每轮重算」可依仗，启动前先与运行
-            # 列表对齐（正常初值同为 0；Web 面板重启引擎时 running_list 可能非空）；漂移值会直接喂给
-            # scheduler.set_active_count，自适应并发容量被错误压低。
+            # monitoring 恒等于持续监控列表长度（见 _reconcile_monitor_url_set），每次状态迁移都会重算；
+            # 这里再按集合对齐一次，是给「本轮解析中途抛错、对账没跑到」的路径兜底一个自洽值——
+            # 漂移值会直接喂给 scheduler.set_active_count，自适应并发容量被错误压低。
             # 2026-10-21：序号必须来自单调源、且与房间绑定：取 len(running_list) 会让「线程退出后计数复用到同名主播」
             # 算出同一个「序号N 主播名」键，recording / recording_time_list 互相覆盖，clear_record_info
             # 与字幕线程会误清另一个房间的状态。用确定性哈希而非全局计数器，是为了让序号跨轮次稳定
             # （计数器在 running_list 清空后会从 1 重来，同样会撞上仍在收尾的线程留下的旧键）；序号源与
             # 「序号 → 使用者线程」表在 while 之外初始化（见 main() 循环头），此处不再每轮重置。
             with record_state_lock:
-                monitoring = len(running_list)
+                monitoring = len(monitor_url_set)
             # 清空放在解析开始处：放在 try 尾部（拉起循环之后）时，中途抛错会留下旧条目，
             # 下一轮结果叠加其上形成幽灵拉起。拉起循环已先取快照，提前清空不影响本轮。
             url_tuples_list = []
@@ -5668,6 +5727,10 @@ def main(non_interactive: bool = False) -> None:
             # 中途抛错时全局集合保持上一轮值，房间线程始终看到完整自洽的注释状态。
             url_comments = _url_comments
 
+            # 持续监控列表随直播间状态动态维护：本轮应被监控的 URL 整体对账（录制中的房间移出、
+            # 关播的房间加回、被注释/移除的房间摘除）。放在解析成功之后、拉起循环之前。
+            _reconcile_monitor_url_set(_seen_urls, _url_comments, _skipped_urls)
+
             # dict.fromkeys 保序去重（list(set(...)) 会打乱房间顺序），同为 O(N)。
             text_no_repeat_url = list(dict.fromkeys(url_tuples_list))
 
@@ -5703,14 +5766,14 @@ def main(non_interactive: bool = False) -> None:
                                 url_tuple=utils.mask_credentials(url_tuple[1]),
                             )
                         )
-                        # 一次临界区内完成「计数 +1 → 登记 → 快照序号」，增量维护 monitoring。
+                        # 一次临界区内完成「登记 → 快照序号」。monitoring 由持续监控列表长度派生
+                        # （见本轮 _reconcile_monitor_url_set），拉起线程不再增量加一。
                         # not_record_list 的写入统一挪到 record_state_lock 内（消费侧也持锁读）；
                         # 锁外交错会丢条目 → 该房间再也不会被拉起。
                         with record_state_lock:
-                            monitoring += 1
                             running_list.append(url_tuple[1])
                             args = (url_tuple, _room_seq)
-                        # monitoring 只保留「活跃监控数」语义；thread_key 用 uuid、录制名序号用
+                        # monitoring 只保留「持续监控中的 URL 数」语义；thread_key 用 uuid、录制名序号用
                         # _room_seq，见下方
 
                         # 线程入口：_key 是 create_var 注册键，_args 是 start_record 参数元组，
